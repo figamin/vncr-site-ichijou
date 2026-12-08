@@ -79,6 +79,10 @@ export function TextBox({ pulse, advanceTo }: TextBoxProps) {
         <h3 id="tb-h3" className="tb-h3">
             1975-2026
           </h3>
+        <audio controls>
+          <source src="/assets/regret.opus" type="audio/ogg; codecs=opus">
+          Your browser does not support the audio element.
+        </audio>
         </div>
         <div className="tb-inner container mx-auto">
         <div className="panel panel--box on-box tb-box">
