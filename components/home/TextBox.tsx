@@ -63,7 +63,24 @@ export function TextBox({ pulse, advanceTo }: TextBoxProps) {
         />
       </div>
 
-      <div className="tb-inner container mx-auto">
+        <div className="tb-inner container mx-auto">
+          <Image
+          src="/assets/jun.webp"
+          alt=""
+          width={300}
+          height={330}
+          priority
+          fetchPriority="high"
+          unoptimized
+        />
+        <h1 id="tb-h1" className="tb-h1">
+            麻枝准
+          </h1>
+        <h3 id="tb-h3" className="tb-h3">
+            1975-2026
+          </h3>
+        </div>
+        <div className="tb-inner container mx-auto">
         <div className="panel panel--box on-box tb-box">
           <span className="tb-plates">
             {/* The day the page was built, in UTC like the news pages: a masthead dates
