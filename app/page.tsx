@@ -193,7 +193,7 @@ export default async function Home() {
             <div className="sec-head">
               <div>
                 <h2 id="from-the-club" className="sec-title">
-                  From the club
+                  Events
                 </h2>
               </div>
               <Link href="/events/" className="sec-more">

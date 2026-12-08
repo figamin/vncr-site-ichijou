@@ -185,7 +185,7 @@ export function DailyDigest({
         <div className="sec-head">
           <div>
             <h2 id="digest" className="sec-title">
-              The digest
+              The Digest
             </h2>
           </div>
         </div>
