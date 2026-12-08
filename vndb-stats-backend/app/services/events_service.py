@@ -20,11 +20,12 @@ from app.services import recurring_events
 logger = logging.getLogger(__name__)
 
 EVENTS_UPCOMING_KEY = "events:upcoming"
+EVENTS_GROUP_READS_KEY = "events:group_reads"
 
 # Event types the public history listing covers: every stored row that names a pick
 # the club actually made. Recurring placeholders are computed rather than stored and
 # name no title, so they have no place in a history.
-HISTORY_TYPES = ("vn_of_month", "vn_of_season", "roudoku", "movie_night")
+HISTORY_TYPES = ("group_read", "vn_of_month", "vn_of_season", "roudoku", "movie_night")
 
 # Event types that have a weekly placeholder to suppress in recurring_events.
 _SESSION_TYPES = ("movie_night", "roudoku")
@@ -119,7 +120,7 @@ async def enrich_with_covers(db: AsyncSession, items: list[dict]) -> list[dict]:
     """
     wanted: dict[str, list[dict]] = {}
     for it in items:
-        if it.get("event_type") in ("vn_of_month", "vn_of_season", "roudoku"):
+        if it.get("event_type") in ("group_read", "vn_of_month", "vn_of_season", "roudoku"):
             m = _VN_URL_RE.match(it.get("url") or "")
             if m:
                 wanted.setdefault(f"v{m.group(1)}", []).append(it)
@@ -471,8 +472,222 @@ async def reconcile_external(db: AsyncSession, source_prefix: str, keep_keys: se
 
 
 async def invalidate_events_cache() -> None:
-    """Flush cached month, upcoming and history reads after any write."""
+    """Flush cached month, upcoming, group-reads and history reads after any write."""
     cache = get_cache()
     await cache.flush_pattern("events:month:*")
     await cache.flush_pattern("events:history:*")
     await cache.delete(EVENTS_UPCOMING_KEY)
+    await cache.delete(EVENTS_GROUP_READS_KEY)
+
+
+def _norm_vndb_id(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    s = str(raw).strip().lower()
+    if s.startswith("v") and s[1:].isdigit():
+        return s
+    if s.isdigit():
+        return f"v{s}"
+    return s
+
+
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def _windows_overlap(
+    s1: datetime | None, e1: datetime | None, s2: datetime | None, e2: datetime | None
+) -> bool:
+    if s1 is None or s2 is None:
+        return False
+    end1 = e1 or s1
+    end2 = e2 or s2
+    return s1 <= end2 and s2 <= end1
+
+
+def _serialize_group_read(
+    ev: Event,
+    extra: dict,
+    *,
+    source: str,
+    status: str,
+    title_jp: str | None,
+    title_romaji: str | None,
+    estimated_hours: float | None,
+    image_url: str | None,
+) -> dict:
+    vndb_id = _norm_vndb_id(extra.get("vndb_id") or extra.get("vndbId"))
+    url = ev.url or _vn_url_from_extra(extra)
+    start_at = _ensure_utc(ev.start_at)
+    end_at = _ensure_utc(ev.end_at)
+    duration_days = extra.get("duration_days")
+    if duration_days is None and start_at and end_at:
+        duration_days = max(1, (end_at.date() - start_at.date()).days)
+
+    progress = None
+    if source == "muramasa":
+        progress = {
+            "participant_count": int(extra.get("participant_count") or 0),
+            "completed_count": int(extra.get("completed_count") or 0),
+            "total_duration_seconds": int(extra.get("total_duration_seconds") or 0),
+            "total_characters": int(extra.get("total_characters") or 0),
+            "total_logs": int(extra.get("total_logs") or 0),
+        }
+
+    return {
+        "id": ev.id,
+        "event_type": "group_read",
+        "vndb_id": vndb_id,
+        "url": url,
+        "title": ev.title,
+        "title_jp": title_jp,
+        "title_romaji": title_romaji,
+        "image_url": image_url,
+        "start_at": start_at.isoformat() if start_at else None,
+        "end_at": end_at.isoformat() if end_at else None,
+        "duration_days": int(duration_days) if duration_days is not None else None,
+        "estimated_hours": float(estimated_hours) if estimated_hours is not None else None,
+        "cycle_number": int(extra["cycle_number"]) if extra.get("cycle_number") is not None else None,
+        "status": status,
+        "source": source,
+        "progress": progress,
+    }
+
+
+def _classify_group_read_status(
+    cycle_status: str | None,
+    start_at: datetime | None,
+    end_at: datetime | None,
+    now: datetime,
+) -> str:
+    now_utc = _ensure_utc(now) or datetime.now(timezone.utc)
+    if cycle_status == "active":
+        return "active"
+    if cycle_status == "completed":
+        return "completed"
+    if start_at is not None and start_at > now_utc:
+        return "upcoming"
+    if start_at is not None and start_at <= now_utc and (end_at is None or end_at >= now_utc):
+        return "active"
+    return "completed"
+
+
+def merge_group_read_events(rows: list[Event], now: datetime) -> dict[str, list[dict]]:
+    """Deduplicate Muramasa and Hikaru group_read events and split into active/recent."""
+    muramasa_rows: list[Event] = []
+    hikaru_rows: list[Event] = []
+    for ev in rows:
+        extra = ev.extra_data or {}
+        src = extra.get("source") or ev.created_by
+        if src == "muramasa":
+            muramasa_rows.append(ev)
+        else:
+            hikaru_rows.append(ev)
+
+    claimed_hikaru_ids: set[int] = set()
+    active_items: list[dict] = []
+    completed_items: list[dict] = []
+
+    for m_ev in muramasa_rows:
+        m_extra = m_ev.extra_data or {}
+        m_vndb = _norm_vndb_id(m_extra.get("vndb_id") or m_extra.get("vndbId"))
+        m_hikaru_cid = m_extra.get("hikaru_cycle_id")
+        m_start = _ensure_utc(m_ev.start_at)
+        m_end = _ensure_utc(m_ev.end_at)
+
+        matched_h: Event | None = None
+        for h_ev in hikaru_rows:
+            if h_ev.id in claimed_hikaru_ids:
+                continue
+            h_extra = h_ev.extra_data or {}
+            h_cid = h_extra.get("cycle_id")
+            if m_hikaru_cid is not None and h_cid is not None and int(m_hikaru_cid) == int(h_cid):
+                matched_h = h_ev
+                break
+
+        if matched_h is None and m_vndb:
+            for h_ev in hikaru_rows:
+                if h_ev.id in claimed_hikaru_ids:
+                    continue
+                h_extra = h_ev.extra_data or {}
+                h_vndb = _norm_vndb_id(h_extra.get("vndb_id") or h_extra.get("vndbId"))
+                if h_vndb == m_vndb and _windows_overlap(
+                    m_start, m_end, _ensure_utc(h_ev.start_at), _ensure_utc(h_ev.end_at)
+                ):
+                    matched_h = h_ev
+                    break
+
+        h_extra = (matched_h.extra_data or {}) if matched_h is not None else {}
+        if matched_h is not None:
+            claimed_hikaru_ids.add(matched_h.id)
+
+        title_jp = m_extra.get("title_jp") or h_extra.get("title_jp")
+        title_romaji = m_extra.get("title_romaji") or h_extra.get("title_romaji")
+        estimated_hours = (
+            m_extra.get("estimated_hours")
+            if m_extra.get("estimated_hours") is not None
+            else h_extra.get("estimated_hours")
+        )
+        image_url = m_ev.image_url or (matched_h.image_url if matched_h is not None else None)
+        status = _classify_group_read_status(m_extra.get("cycle_status"), m_start, m_end, now)
+        item = _serialize_group_read(
+            m_ev,
+            m_extra,
+            source="muramasa",
+            status=status,
+            title_jp=title_jp,
+            title_romaji=title_romaji,
+            estimated_hours=estimated_hours,
+            image_url=image_url,
+        )
+        if status == "active":
+            active_items.append(item)
+        elif status == "completed":
+            completed_items.append(item)
+
+    for h_ev in hikaru_rows:
+        if h_ev.id in claimed_hikaru_ids:
+            continue
+        h_extra = h_ev.extra_data or {}
+        h_start = _ensure_utc(h_ev.start_at)
+        h_end = _ensure_utc(h_ev.end_at)
+        status = _classify_group_read_status(h_extra.get("cycle_status"), h_start, h_end, now)
+        item = _serialize_group_read(
+            h_ev,
+            h_extra,
+            source="hikaru",
+            status=status,
+            title_jp=h_extra.get("title_jp"),
+            title_romaji=h_extra.get("title_romaji"),
+            estimated_hours=h_extra.get("estimated_hours"),
+            image_url=h_ev.image_url,
+        )
+        if status == "active":
+            active_items.append(item)
+        elif status == "completed":
+            completed_items.append(item)
+
+    active_items.sort(key=lambda x: x["start_at"] or "", reverse=True)
+    completed_items.sort(key=lambda x: x["start_at"] or "", reverse=True)
+    return {"active": active_items, "recent": completed_items[:4]}
+
+
+async def get_group_reads(db: AsyncSession, now: datetime) -> dict[str, list[dict]]:
+    """Fetch active and recent completed group reads, merged across Muramasa and Hikaru."""
+    result = await db.execute(
+        select(Event)
+        .where(
+            and_(
+                Event.is_active.is_(True),
+                Event.event_type == "group_read",
+            )
+        )
+        .order_by(Event.start_at.desc(), Event.id.desc())
+    )
+    rows = list(result.scalars().all())
+    payload = merge_group_read_events(rows, now)
+    await enrich_with_covers(db, payload["active"])
+    await enrich_with_covers(db, payload["recent"])
+    return payload

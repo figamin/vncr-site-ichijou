@@ -17,7 +17,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY = 86_400_000;
 // These span a whole month/season, so they render as banners below the grid
 // instead of as a bar across every week.
-const BANNER_TYPES = new Set(['vn_of_month', 'vn_of_season']);
+const BANNER_TYPES = new Set(['group_read', 'vn_of_month', 'vn_of_season']);
 
 // Render a description, turning any mention of "Discord" into a link to the join
 // page (these events all happen in the Discord server).

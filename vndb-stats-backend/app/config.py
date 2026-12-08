@@ -110,6 +110,10 @@ class Settings(BaseSettings):
     # hikaru's data dir (HIKARU_DATA_DIR) read-only at /hikaru-data, so the DB
     # path is fixed in-container; only the mount dir + guild id vary per env.
     hikaru_db_path: str = "/hikaru-data/db.sqlite3"  # mounted hikaru SQLite (override only if mount differs)
+    # Muramasa -> calendar import (same-server, read-only). The worker mounts
+    # muramasa's data dir (MURAMASA_DATA_DIR) read-only at /muramasa-data.
+    muramasa_db_path: str = "/muramasa-data/vnbot.db"
+    muramasa_config_path: str = "/muramasa-data/config.json"
     # The bot's home guild: used for slash-command sync and as the default hikaru
     # import source. Same VNCR id the bot config reads from DISCORD_GUILD_ID.
     discord_guild_id: int | None = None

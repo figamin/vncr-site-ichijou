@@ -24,7 +24,7 @@ function when(e: EventItem, locale: Locale): string {
 
 // Only the club's reading picks belong on a page about visual novels, and only once a title
 // has actually been picked: a session slot with nothing chosen yet says nothing.
-const PICK_TYPES = new Set(['vn_of_month', 'vn_of_season', 'roudoku']);
+const PICK_TYPES = new Set(['group_read', 'vn_of_month', 'vn_of_season', 'roudoku']);
 
 /** The club's current picks, from the calendar, each with the picked title's cover. */
 export function ClubPanel({ locale, events }: { locale: Locale; events: EventItem[] }) {

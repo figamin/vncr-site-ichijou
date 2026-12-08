@@ -3,12 +3,11 @@
  * Uses Next.js ISR for automatic revalidation.
  */
 
-import { pickPeriodLabel } from './club-history';
 import { getBackendUrlOptional } from './config';
 import { getVNForMetadata } from './vndb-server';
 import type { VNDetail } from './vndb-stats-api';
 
-export type EventType = 'vn_of_month' | 'vn_of_season' | 'movie_night' | 'roudoku' | 'custom' | string;
+export type EventType = 'group_read' | 'vn_of_month' | 'vn_of_season' | 'movie_night' | 'roudoku' | 'custom' | string;
 
 export interface EventItem {
   id: number;
@@ -57,49 +56,99 @@ export async function getEventsForMonth(
   }
 }
 
-export interface ClubPick {
-  vn: VNDetail; // full VN data so the card can show score/developer/tags
-  period: string; // e.g. "May 2026" or "Spring 2026"
+export interface GroupReadProgress {
+  participant_count: number;
+  completed_count: number;
+  total_duration_seconds: number;
+  total_characters: number;
+  total_logs: number;
+}
+
+export interface GroupReadItem {
+  id: number;
+  event_type: 'group_read';
+  vndb_id: string | null;
+  url: string | null;
+  title: string;
+  title_jp: string | null;
+  title_romaji: string | null;
+  image_url: string | null;
+  cover_url?: string | null;
+  image_sexual?: number | null;
+  start_at: string | null;
+  end_at: string | null;
+  duration_days: number | null;
+  estimated_hours: number | null;
+  cycle_number: number | null;
+  status: 'active' | 'upcoming' | 'completed';
+  source: 'muramasa' | 'hikaru';
+  progress: GroupReadProgress | null;
+}
+
+export interface GroupReadCardData extends GroupReadItem {
+  vn: VNDetail;
+}
+
+export interface FrontPageGroupReads {
+  active: GroupReadCardData[];
+  recent: GroupReadCardData[];
+  nowMs: number;
 }
 
 /**
- * The most recently selected VN of the Month and VN of the Season, each resolved
- * to full VN data (score, developers, tags) so the home cards can mirror the VN
- * of the Day card. null when none has been selected. Scans the last few months so
- * a just-rolled month/season still shows the previous pick until a new one lands.
+ * Active and most recent completed group reads for the front page, resolved
+ * to full VN data (score, developers, tags). Keeps the home route ISR via
+ * `revalidate`.
  */
-export async function getRecentClubPicks(): Promise<{
-  month: ClubPick | null;
-  season: ClubPick | null;
-}> {
-  const now = new Date();
-  const months = Array.from({ length: 5 }, (_, i) => {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
-    return getEventsForMonth(d.getUTCFullYear(), d.getUTCMonth() + 1, 300); // keep home ISR
-  });
-  const all = (await Promise.all(months)).flat();
-  const nowMs = now.getTime();
-  const latest = (type: EventType) =>
-    all
-      .filter((e) => e.event_type === type && e.is_active && new Date(e.start_at).getTime() <= nowMs)
-      .sort((a, b) => new Date(b.start_at).getTime() - new Date(a.start_at).getTime())[0] ?? null;
+export async function getFrontPageGroupReads(revalidate = 300): Promise<FrontPageGroupReads> {
+  const nowMs = Date.now();
+  const backendUrl = getBackendUrlOptional();
+  if (!backendUrl) return { active: [], recent: [], nowMs };
 
-  const resolve = async (e: EventItem | null, kind: 'month' | 'season'): Promise<ClubPick | null> => {
-    const id = e?.url?.match(/\/vn\/(\d+)/)?.[1];
-    if (!e || !id) return null;
-    const vn = await getVNForMetadata(id);
+  let data: { active?: GroupReadItem[]; recent?: GroupReadItem[] } | null = null;
+  try {
+    const res = await fetch(`${backendUrl}/api/v1/events/group-reads`, {
+      next: { revalidate },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return { active: [], recent: [], nowMs };
+    data = await res.json();
+  } catch {
+    return { active: [], recent: [], nowMs };
+  }
+
+  const rawActive = data?.active ?? [];
+  const rawRecent = data?.recent ?? [];
+
+  const resolveItem = async (item: GroupReadItem): Promise<GroupReadCardData | null> => {
+    const idFromUrl = item.url?.match(/\/vn\/(\d+)/)?.[1];
+    const idFromField = item.vndb_id?.replace(/\D/g, '');
+    const numericId = idFromUrl || idFromField;
+    if (!numericId) return null;
+    const vn = await getVNForMetadata(numericId);
     if (!vn) return null;
-    // The archive labels the same rows, and a seasonal pick can start in a month that is not
-    // a season's first, so both pages read the period off one helper.
-    const period = pickPeriodLabel(kind === 'season' ? 'vn_of_season' : 'vn_of_month', e.start_at);
-    return { vn, period };
+    return { ...item, vn };
   };
 
-  const [month, season] = await Promise.all([
-    resolve(latest('vn_of_month'), 'month'),
-    resolve(latest('vn_of_season'), 'season'),
-  ]);
-  return { month, season };
+  if (rawActive.length > 0) {
+    const resolved = await Promise.all(rawActive.map(resolveItem));
+    return {
+      active: resolved.filter((x): x is GroupReadCardData => x !== null),
+      recent: [],
+      nowMs,
+    };
+  }
+
+  if (rawRecent.length > 0) {
+    const first = await resolveItem(rawRecent[0]);
+    return {
+      active: [],
+      recent: first ? [first] : [],
+      nowMs,
+    };
+  }
+
+  return { active: [], recent: [], nowMs };
 }
 
 export interface ClubPickHistory {

@@ -44,3 +44,34 @@ def test_an_unusable_read_is_indistinguishable_from_an_empty_one():
 def test_usable_rows_survive_alongside_unusable_ones():
     keep = _row("v7")
     assert h.usable_winners([_row(status="nominated"), keep, _row(end=None)]) == [keep]
+
+
+def test_group_read_rows_with_iso_dates_are_usable():
+    gr = (
+        "v100",
+        "group_read",
+        "group_read",
+        "group_read",
+        "Group Title",
+        "グループ",
+        "Group Title",
+        None,
+        False,
+        "2026-12-01T00:00:00+00:00",
+        "2027-01-12T00:00:00+00:00",
+        42,
+        35.5,
+        None,
+        9,
+    )
+    assert h.usable_winners([gr]) == [gr]
+
+
+def test_group_read_rows_with_month_bounds_fallback_are_usable():
+    gr = _row("v101", start="2026-12", end="2027-01", status="group_read")
+    assert h.usable_winners([gr]) == [gr]
+
+
+def test_group_read_rows_without_dates_or_valid_months_are_dropped():
+    gr = _row("v102", start="group_read", end="group_read", status="group_read")
+    assert h.usable_winners([gr]) == []

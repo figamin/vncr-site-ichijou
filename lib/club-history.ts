@@ -18,6 +18,7 @@ const SEASON_BY_MONTH: Record<number, string> = {
 // Discord embed where nothing else says what kind of pick it is. On a page whose
 // rows are already badged by type the label is repetition, so it comes off here.
 const TYPE_LABEL_PREFIX: Record<string, string> = {
+  group_read: 'Group Read',
   vn_of_month: 'VN of the Month',
   vn_of_season: 'VN of the Season',
   roudoku: 'Weekly Roudoku',

@@ -667,6 +667,7 @@ async def main():
     from app.services.vn_of_the_day_service import run_vn_of_the_day_selection
     from app.services.word_of_the_day_service import run_word_of_the_day_selection
     from app.services.hikaru_import import run_import as run_hikaru_import, is_enabled as hikaru_import_enabled
+    from app.services.muramasa_import import run_import as run_muramasa_import, is_enabled as muramasa_import_enabled
     from app.logging.cleanup import cleanup_old_logs
     from app.services.recommendation_cache import cleanup_stale_cache
 
@@ -844,6 +845,20 @@ async def main():
             "source guild from DISCORD_GUILD_ID or VNCR_GUILD_ID override)"
         )
 
+    if muramasa_import_enabled():
+        scheduler.add_job(
+            run_muramasa_import,
+            CronTrigger(minute=15),
+            id="muramasa_calendar_import",
+            replace_existing=True,
+        )
+        logger.info("Muramasa group-read import scheduled: hourly at :15 UTC")
+    else:
+        logger.info(
+            "Muramasa group-read import disabled (mount muramasa data via MURAMASA_DATA_DIR; "
+            "source guild from DISCORD_GUILD_ID or VNCR_GUILD_ID override)"
+        )
+
     scheduler.start()
 
     # Run catch-up tasks on startup (with delay to let DB warm up)
@@ -910,6 +925,13 @@ async def main():
             await run_hikaru_import()
         except Exception as e:
             logger.warning(f"Startup hikaru import failed: {e}")
+
+    # Startup muramasa import (runs in dev + prod when configured)
+    if muramasa_import_enabled():
+        try:
+            await run_muramasa_import()
+        except Exception as e:
+            logger.warning(f"Startup muramasa import failed: {e}")
 
     # Keep running forever
     try:

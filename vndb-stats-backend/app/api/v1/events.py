@@ -98,3 +98,17 @@ async def list_upcoming(
     await events.enrich_with_covers(db, items)  # blur-capable covers for the site
     await cache.set(events.EVENTS_UPCOMING_KEY, items, ttl=CACHE_TTL)
     return items[:limit]
+
+
+@router.get("/group-reads")
+async def list_group_reads(db: AsyncSession = Depends(get_db)):
+    """Active and recent completed group reads (merged from Muramasa and Hikaru)."""
+    cache = get_cache()
+    cached = await cache.get(events.EVENTS_GROUP_READS_KEY)
+    if cached is not None:
+        return cached
+
+    now = datetime.now(timezone.utc)
+    payload = await events.get_group_reads(db, now)
+    await cache.set(events.EVENTS_GROUP_READS_KEY, payload, ttl=CACHE_TTL)
+    return payload

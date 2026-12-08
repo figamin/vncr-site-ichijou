@@ -28,6 +28,11 @@ const SESSION = { chip: 'ev-tag ev-tag--session', bar: 'ev-bar ev-bar--session' 
 const MARK = { chip: 'ev-tag ev-tag--mark', bar: 'ev-bar ev-bar--mark' };
 
 export const EVENT_META: Record<string, EventMeta> = {
+  group_read: {
+    label: 'Group Read',
+    Icon: BookOpen,
+    ...MONTH,
+  },
   vn_of_month: {
     label: 'VN of the Month',
     Icon: Sparkles,

@@ -340,6 +340,9 @@ services:
       # directly. HIKARU_DATA_DIR (deploy/.env.prod) is the host path; unset falls back
       # to ./hikaru-data, which leaves the import disabled.
       - ${HIKARU_DATA_DIR:-./hikaru-data}:/hikaru-data:ro
+      # Read-only mount of muramasa's data dir so the calendar import reads active/completed
+      # group reads and progress directly. MURAMASA_DATA_DIR (deploy/.env.prod) is the host path.
+      - ${MURAMASA_DATA_DIR:-./muramasa-data}:/muramasa-data:ro
       # The nightly reconcile removes cached covers of entries VNDB has deleted.
       # Same host directory Angie serves from.
       - ./public/vndb-images:/data/vndb-images

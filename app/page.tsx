@@ -6,11 +6,11 @@ import { DailyDigest } from '@/components/home/DailyDigest';
 import { Directory } from '@/components/home/Directory';
 import { FunFeatures } from '@/components/home/FunFeatures';
 import { FeaturedVNs } from '@/components/home/FeaturedVNs';
-import { ClubPickCard } from '@/components/home/ClubPickCard';
+import { GroupReadCard, EmptyGroupReadCard } from '@/components/home/GroupReadCard';
 import { WhatsNewSection } from '@/components/home/WhatsNewSection';
 import { getVNOfTheDay } from '@/lib/vn-of-the-day';
 import { getWordOfTheDay } from '@/lib/word-of-the-day';
-import { getRecentClubPicks } from '@/lib/events';
+import { getFrontPageGroupReads, type GroupReadCardData } from '@/lib/events';
 import { getFeaturedVNsData } from '@/lib/featured-vns';
 import { getCommunityPulse } from '@/lib/community-pulse';
 import { getHomeNews } from '@/lib/home-news';
@@ -109,12 +109,12 @@ function prioritizeContentTags<T extends { category?: string | null }>(tags: T[]
 
 export default async function Home() {
   // Fetch featured VNs and VN of the Day server-side with ISR caching
-  const [featuredVNs, vnOfTheDay, wordOfTheDay, clubPicks, pulse, hot, upcoming, news] =
+  const [featuredVNs, vnOfTheDay, wordOfTheDay, groupReads, pulse, hot, upcoming, news] =
     await Promise.all([
       getFeaturedVNsData(),
       getVNOfTheDay(),
       getWordOfTheDay(),
-      getRecentClubPicks(),
+      getFrontPageGroupReads(),
       getCommunityPulse(),
       getHotNow(),
       // The digest lists five dated titles, so the rest of the announced set is not fetched.
@@ -122,13 +122,26 @@ export default async function Home() {
       getHomeNews(),
     ]);
   const directory = getSiteDirectorySections();
+  const nowMs = groupReads.nowMs;
+
+  const applySafeGroupRead = async (item: GroupReadCardData): Promise<GroupReadCardData> => {
+    const cover = await safeHomepageCover(item.vn.id, item.vn.image_url, item.vn.image_sexual);
+    return {
+      ...item,
+      vn: {
+        ...item.vn,
+        ...(cover ? { image_url: cover.imageUrl ?? undefined, image_sexual: cover.imageSexual } : {}),
+        tags: prioritizeContentTags(item.vn.tags),
+      },
+    };
+  };
 
   // Home-page covers are held to a stricter NSFW bar: a cover at/over the threshold
   // is swapped for jiten's SFW cover (or blurred when the VN isn't on jiten).
-  const [vnotdCover, monthCover, seasonCover, upcomingCovers] = await Promise.all([
+  const [vnotdCover, activeGroupReadsSafe, recentGroupReadsSafe, upcomingCovers] = await Promise.all([
     vnOfTheDay ? safeHomepageCover(vnOfTheDay.vn_id, vnOfTheDay.image_url, vnOfTheDay.image_sexual) : null,
-    clubPicks.month ? safeHomepageCover(clubPicks.month.vn.id, clubPicks.month.vn.image_url, clubPicks.month.vn.image_sexual) : null,
-    clubPicks.season ? safeHomepageCover(clubPicks.season.vn.id, clubPicks.season.vn.image_url, clubPicks.season.vn.image_sexual) : null,
+    Promise.all(groupReads.active.map(applySafeGroupRead)),
+    Promise.all(groupReads.recent.slice(0, 1).map(applySafeGroupRead)),
     // Every announced row, not only the handful the digest currently draws, so which of them
     // the panel picks cannot leave a cover unchecked. A row under the bar costs no lookup.
     Promise.all(
@@ -142,26 +155,6 @@ export default async function Home() {
         tags: prioritizeContentTags(vnOfTheDay.tags),
       }
     : vnOfTheDay;
-  const monthSafe = clubPicks.month
-    ? {
-        ...clubPicks.month,
-        vn: {
-          ...clubPicks.month.vn,
-          ...(monthCover ? { image_url: monthCover.imageUrl ?? undefined, image_sexual: monthCover.imageSexual } : {}),
-          tags: prioritizeContentTags(clubPicks.month.vn.tags),
-        },
-      }
-    : clubPicks.month;
-  const seasonSafe = clubPicks.season
-    ? {
-        ...clubPicks.season,
-        vn: {
-          ...clubPicks.season.vn,
-          ...(seasonCover ? { image_url: seasonCover.imageUrl ?? undefined, image_sexual: seasonCover.imageSexual } : {}),
-          tags: prioritizeContentTags(clubPicks.season.vn.tags),
-        },
-      }
-    : clubPicks.season;
   const upcomingSafe = {
     ...upcoming,
     items: upcoming.items.map((item, i) => ({
@@ -207,7 +200,7 @@ export default async function Home() {
                   From the club
                 </h2>
                 <p className="sec-sub">
-                  A title every month, one a season, and a session every week.
+                  One visual novel at a time, sized to its length, plus a session every week.
                 </p>
               </div>
               <Link href="/events/" className="sec-more">
@@ -215,10 +208,19 @@ export default async function Home() {
                 <span aria-hidden>&rarr;</span>
               </Link>
             </div>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <ClubPickCard pick={monthSafe} kind="month" />
-              <ClubPickCard pick={seasonSafe} kind="season" />
-            </div>
+            {activeGroupReadsSafe.length === 1 ? (
+              <GroupReadCard item={activeGroupReadsSafe[0]} variant="active" wide nowMs={nowMs} />
+            ) : activeGroupReadsSafe.length >= 2 ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {activeGroupReadsSafe.map((item) => (
+                  <GroupReadCard key={item.id} item={item} variant="active" nowMs={nowMs} />
+                ))}
+              </div>
+            ) : recentGroupReadsSafe.length > 0 ? (
+              <GroupReadCard item={recentGroupReadsSafe[0]} variant="recent" wide nowMs={nowMs} />
+            ) : (
+              <EmptyGroupReadCard />
+            )}
           </div>
         </section>
 
