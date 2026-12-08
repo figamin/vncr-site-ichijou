@@ -73,9 +73,6 @@ export function FunFeatures({ fallbackCovers, pulse }: FunFeaturesProps) {
             <h2 id="fun" className="sec-title">
               Things to play with
             </h2>
-            <p className="sec-sub">
-              Free, no account, and they all run in the browser.
-            </p>
           </div>
         </div>
 

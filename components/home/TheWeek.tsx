@@ -143,9 +143,6 @@ export function TheWeek({ pulse }: TheWeekProps) {
             <h2 id="the-week" className="sec-title">
               This week on VNDB
             </h2>
-            <p className="sec-sub">
-              Counted from the public vote record rather than from this site.
-            </p>
           </div>
           <Link href="/stats/global/" className="sec-more">
             All the VNDB figures

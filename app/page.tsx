@@ -199,9 +199,6 @@ export default async function Home() {
                 <h2 id="from-the-club" className="sec-title">
                   From the club
                 </h2>
-                <p className="sec-sub">
-                  One visual novel at a time, sized to its length, plus a session every week.
-                </p>
               </div>
               <Link href="/events/" className="sec-more">
                 Events calendar

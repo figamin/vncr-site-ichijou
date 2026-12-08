@@ -268,6 +268,27 @@ def dedupe_calendar_events(items: list[dict]) -> list[dict]:
     return out
 
 
+async def get_latest_group_read_end(db: AsyncSession) -> datetime | None:
+    """Return the scheduled UTC end_at of the latest-started active group read, or None."""
+    result = await db.execute(
+        select(Event).where(
+            and_(
+                Event.is_active.is_(True),
+                Event.event_type == "group_read",
+                Event.end_at.is_not(None),
+            )
+        )
+    )
+    rows = list(result.scalars().all())
+    if not rows:
+        return None
+    deduped = dedupe_calendar_events([event_to_dict(e) for e in rows])
+    for item in deduped:
+        if item.get("event_type") == "group_read":
+            return _as_utc(item.get("end_at"))
+    return None
+
+
 async def get_upcoming_merged(db: AsyncSession, now: datetime) -> list[dict]:
     """Stored upcoming events + computed recurring ones, deduped and sorted.
 
@@ -279,8 +300,12 @@ async def get_upcoming_merged(db: AsyncSession, now: datetime) -> list[dict]:
     movie_dates, roudoku_dates = await get_session_dates(
         db, now - _SLOT_PAD, now + _UPCOMING_SESSION_WINDOW
     )
+    group_read_end = await get_latest_group_read_end(db)
     items = db_items + recurring_events.upcoming(
-        now, skip_movie_dates=movie_dates, skip_roudoku_dates=roudoku_dates
+        now,
+        skip_movie_dates=movie_dates,
+        skip_roudoku_dates=roudoku_dates,
+        group_read_end=group_read_end,
     )
     items.sort(key=lambda e: e["start_at"])
     return items
@@ -350,6 +375,7 @@ async def get_window_merged(db: AsyncSession, start: datetime, end: datetime) ->
     """
     db_items = dedupe_calendar_events([event_to_dict(ev) for ev in await get_window(db, start, end)])
     movie_dates, roudoku_dates = await get_session_dates(db, start - _SLOT_PAD, end + _SLOT_PAD)
+    group_read_end = await get_latest_group_read_end(db)
     computed: list[dict] = []
     for year, month in _months_spanned(start, end):
         computed.extend(
@@ -358,6 +384,7 @@ async def get_window_merged(db: AsyncSession, start: datetime, end: datetime) ->
                 month,
                 skip_movie_dates=movie_dates,
                 skip_roudoku_dates=roudoku_dates,
+                group_read_end=group_read_end,
             )
         )
     items = db_items + [item for item in computed if _overlaps(item, start, end)]

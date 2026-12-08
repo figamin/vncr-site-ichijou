@@ -60,6 +60,32 @@ def _synthetic_id(type_code: int, year: int, month: int) -> int:
     return -(type_code * 1_000_000 + year * 100 + month)
 
 
+def group_read_voting_for_end(end_at: datetime) -> dict:
+    """Voting window for the last week before a group read is scheduled to end.
+
+    Spans the 7 calendar days ending on `end_at`'s UTC date (inclusive).
+    """
+    end_utc = end_at.replace(tzinfo=timezone.utc) if end_at.tzinfo is None else end_at.astimezone(timezone.utc)
+    end_day = datetime(end_utc.year, end_utc.month, end_utc.day, tzinfo=timezone.utc)
+    open_at = end_day - timedelta(days=GROUP_READ_VOTING_LEAD_DAYS - 1)
+    close_at = end_day + timedelta(hours=23, minutes=59)
+    return {
+        "id": -(_TYPE_GROUP_READ_VOTING * 100_000_000 + end_day.year * 10_000 + end_day.month * 100 + end_day.day),
+        "event_type": "group_read_voting",
+        "title": "Group VN Voting",
+        "description": "Nominate and vote for the next Group Read visual novel in Discord.",
+        "start_at": open_at.isoformat(),
+        "end_at": close_at.isoformat(),
+        "all_day": True,
+        "image_url": None,
+        "url": None,
+        "location": None,
+        "is_active": True,
+        "external_key": f"auto:group_read_voting:{end_day.date().isoformat()}",
+        "created_by": "auto",
+    }
+
+
 def _group_read_voting_window(target_year: int, target_month: int) -> dict:
     """Voting window for the next Group Read VN.
 
@@ -367,21 +393,31 @@ def for_month(
     month: int,
     skip_movie_dates: set[str] | None = None,
     skip_roudoku_dates: set[str] | None = None,
+    group_read_end: datetime | None = None,
 ) -> list[dict]:
     """Synthetic events whose window falls within the given calendar month.
 
-    Voting that happens during month M is for month M+1 (its window is M's last
-    week). When M+1 also begins a new anime season, the season's voting window
-    falls in the same week, so both can appear together. Movie nights fall on
-    every Saturday and roudoku on every Sunday. The skip_* sets (ISO YYYY-MM-DD)
-    hold the dates of real events of that type and suppress the placeholder for
-    the slot each one fills (see _slot_taken); they are per-type, so a real movie
-    night never hides a roudoku slot.
+    When `group_read_end` is provided, Group VN Voting is placed in the last week
+    before that scheduled end date (if it overlaps the requested month) instead of
+    a generic end-of-month window. Movie nights fall on every Saturday and roudoku
+    on every Sunday. The skip_* sets (ISO YYYY-MM-DD) hold the dates of real events
+    of that type and suppress the placeholder for the slot each one fills (see
+    _slot_taken); they are per-type, so a real movie night never hides a roudoku slot.
     """
     skip = skip_movie_dates or set()
     skip_roudoku = skip_roudoku_dates or set()
     ny, nm = _add_month(year, month)
-    out = [_group_read_voting_window(ny, nm)]
+    out: list[dict] = []
+    if group_read_end is not None:
+        gv = group_read_voting_for_end(group_read_end)
+        m_start = _first_of_month(year, month)
+        m_end = _first_of_month(ny, nm)
+        gv_start = datetime.fromisoformat(gv["start_at"])
+        gv_end = datetime.fromisoformat(gv["end_at"])
+        if gv_start < m_end and gv_end >= m_start:
+            out.append(gv)
+    else:
+        out.append(_group_read_voting_window(ny, nm))
     for sat in _saturdays_in_month(year, month):
         if not _slot_taken(sat, skip):
             out.append(_movie_night_event(sat))
@@ -406,6 +442,7 @@ def upcoming(
     months_ahead: int = 2,
     skip_movie_dates: set[str] | None = None,
     skip_roudoku_dates: set[str] | None = None,
+    group_read_end: datetime | None = None,
 ) -> list[dict]:
     """Synthetic events ending at or after `now`, soonest first. Kept short
     (near-term voting windows + the next couple movie nights) so the Upcoming
@@ -413,11 +450,16 @@ def upcoming(
     skip = skip_movie_dates or set()
     skip_roudoku = skip_roudoku_dates or set()
     out: list[dict] = []
+    if group_read_end is not None:
+        gv = group_read_voting_for_end(group_read_end)
+        if datetime.fromisoformat(gv["end_at"]) >= now:
+            out.append(gv)
     y, m = now.year, now.month
     for _ in range(months_ahead + 1):
-        ev = _group_read_voting_window(y, m)
-        if datetime.fromisoformat(ev["end_at"]) >= now:
-            out.append(ev)
+        if group_read_end is None:
+            ev = _group_read_voting_window(y, m)
+            if datetime.fromisoformat(ev["end_at"]) >= now:
+                out.append(ev)
         for (am, ad), (name, desc) in _ANNIVERSARIES.items():
             if am == m:
                 aev = _anniversary_event(y, m, ad, name, desc)

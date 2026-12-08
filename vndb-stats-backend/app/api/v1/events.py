@@ -46,8 +46,13 @@ async def list_month(
     db_items = events.dedupe_calendar_events([events.event_to_dict(e) for e in rows])
     await events.enrich_with_covers(db, db_items)  # blur-capable covers for the site
     movie_dates, roudoku_dates = await events.get_month_session_dates(db, year, month)
+    group_read_end = await events.get_latest_group_read_end(db)
     items = db_items + recurring_events.for_month(
-        year, month, skip_movie_dates=movie_dates, skip_roudoku_dates=roudoku_dates
+        year,
+        month,
+        skip_movie_dates=movie_dates,
+        skip_roudoku_dates=roudoku_dates,
+        group_read_end=group_read_end,
     )
     items.sort(key=lambda e: e["start_at"])
     response = {"events": items}

@@ -151,3 +151,31 @@ def test_upcoming_includes_roudoku_and_respects_the_skip():
 
     skipped = r.upcoming(now, skip_roudoku_dates={"2026-06-14"})
     assert not [e for e in skipped if e["event_type"] == "roudoku"]
+
+
+def test_group_read_voting_anchored_to_group_read_end():
+    gr_end = datetime(2027, 1, 25, 18, 0, tzinfo=timezone.utc)
+    dec_events = r.for_month(2026, 12, group_read_end=gr_end)
+    assert not [e for e in dec_events if e["event_type"] == "group_read_voting"]
+
+    jan_events = r.for_month(2027, 1, group_read_end=gr_end)
+    gv = [e for e in jan_events if e["event_type"] == "group_read_voting"]
+    assert len(gv) == 1
+    assert gv[0]["start_at"][:10] == "2027-01-19"
+    assert gv[0]["end_at"][:10] == "2027-01-25"
+    assert gv[0]["external_key"] == "auto:group_read_voting:2027-01-25"
+
+    up = r.upcoming(datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc), group_read_end=gr_end)
+    up_gv = [e for e in up if e["event_type"] == "group_read_voting"]
+    assert len(up_gv) == 1
+    assert up_gv[0]["start_at"][:10] == "2027-01-19"
+
+
+def test_group_read_voting_crossing_month_boundary_appears_in_both_months():
+    gr_end = datetime(2027, 1, 3, 12, 0, tzinfo=timezone.utc)
+    dec_gv = [e for e in r.for_month(2026, 12, group_read_end=gr_end) if e["event_type"] == "group_read_voting"]
+    jan_gv = [e for e in r.for_month(2027, 1, group_read_end=gr_end) if e["event_type"] == "group_read_voting"]
+    assert len(dec_gv) == 1
+    assert len(jan_gv) == 1
+    assert dec_gv[0]["start_at"][:10] == "2026-12-28"
+    assert jan_gv[0]["end_at"][:10] == "2027-01-03"

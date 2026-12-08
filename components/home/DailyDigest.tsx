@@ -187,10 +187,6 @@ export function DailyDigest({
             <h2 id="digest" className="sec-title">
               The digest
             </h2>
-            <p className="sec-sub">
-              What is moving and what is new, with a title and a word for the day. The figures
-              come from VNDB&apos;s public data.
-            </p>
           </div>
         </div>
 

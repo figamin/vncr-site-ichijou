@@ -35,7 +35,6 @@ export function FeaturedVNs({ vns }: FeaturedVNsProps) {
           <h2 id="starting-points" className="sec-title">
             Good places to start
           </h2>
-          <p className="sec-sub">Well regarded, widely read, and approachable in Japanese.</p>
         </div>
         <Link href="/beginner-vns/" className="sec-more">
           See all beginner recommendations

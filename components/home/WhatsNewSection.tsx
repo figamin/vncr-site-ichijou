@@ -18,9 +18,6 @@ export function WhatsNewSection() {
             <h2 id="whats-new" className="sec-title">
               What&apos;s new
             </h2>
-            <p className="sec-sub">
-              The latest updates across the site and the club bots.
-            </p>
           </div>
           <Link href="/changelog/" className="sec-more">
             View all updates

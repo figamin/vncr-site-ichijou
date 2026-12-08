@@ -80,7 +80,6 @@ export function Directory({ directory }: DirectoryProps) {
             <h2 id="directory" className="sec-title">
               Everything here
             </h2>
-            <p className="sec-sub">Every page on the site, in one list.</p>
           </div>
         </div>
 
