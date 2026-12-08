@@ -1407,6 +1407,10 @@ html.stt-restoring main {
   padding: 2rem 1.25rem 3.75rem;
 }
 
+.tb-memorial {
+  padding: 1.5rem 1.25rem;
+}
+
 .tb-plates {
   position: absolute;
   top: -11px;
@@ -2062,6 +2066,7 @@ html.stt-restoring main {
    and the choice rows would otherwise reach far enough right to cover her. They give up some
    width so she is standing beside them rather than behind them. */
 @media (min-width: 1100px) and (max-width: 1439px) {
+  .tb-memorial,
   .tb-box,
   .tb-choices,
   .tb-whats-new { margin-right: 6rem; }

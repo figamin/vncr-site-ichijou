@@ -63,28 +63,32 @@ export function TextBox({ pulse, advanceTo }: TextBoxProps) {
         />
       </div>
 
-        <div className="tb-inner container mx-auto">
+      <div className="tb-inner container mx-auto">
+        <div className="panel panel--box on-box tb-memorial flex flex-col sm:flex-row items-center gap-5 sm:gap-6 mb-8">
           <Image
-          src="/assets/jun.webp"
-          alt=""
-          width={300}
-          height={330}
-          priority
-          fetchPriority="high"
-          unoptimized
-        />
-        <h2 id="tb-memorial" className="tb-h1">
-            麻枝准
-          </h2>
-        <h3 id="tb-h3" className="tb-h3">
-            1975-2026
-          </h3>
-        <audio controls>
-          <source src="/assets/regret.opus" type="audio/ogg; codecs=opus" />
-          Your browser does not support the audio element.
-        </audio>
+            src="/assets/jun.webp"
+            alt="麻枝准"
+            width={140}
+            height={154}
+            priority
+            fetchPriority="high"
+            unoptimized
+            className="shrink-0 rounded-xs object-cover"
+          />
+          <div className="flex flex-col items-center sm:items-start text-center sm:text-left min-w-0">
+            <h2 id="tb-memorial" className="tb-h1" lang="ja">
+              麻枝准
+            </h2>
+            <p className="mt-1 font-mono text-base sm:text-lg tracking-wider text-[color:var(--ink-box)]/75">
+              1975–2026
+            </p>
+            <audio controls className="mt-4 w-full max-w-xs">
+              <source src="/assets/regret.opus" type="audio/ogg; codecs=opus" />
+              Your browser does not support the audio element.
+            </audio>
+          </div>
         </div>
-        <div className="tb-inner container mx-auto">
+
         <div className="panel panel--box on-box tb-box">
           <span className="tb-plates">
             {/* The day the page was built, in UTC like the news pages: a masthead dates
