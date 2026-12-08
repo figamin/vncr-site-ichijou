@@ -73,14 +73,14 @@ export function TextBox({ pulse, advanceTo }: TextBoxProps) {
           fetchPriority="high"
           unoptimized
         />
-        <h1 id="tb-h1" className="tb-h1">
+        <h2 id="tb-memorial" className="tb-h1">
             麻枝准
-          </h1>
+          </h2>
         <h3 id="tb-h3" className="tb-h3">
             1975-2026
           </h3>
         <audio controls>
-          <source src="/assets/regret.opus" type="audio/ogg; codecs=opus">
+          <source src="/assets/regret.opus" type="audio/ogg; codecs=opus" />
           Your browser does not support the audio element.
         </audio>
         </div>
