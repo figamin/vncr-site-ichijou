@@ -45,11 +45,16 @@ async def main(task: str) -> None:
 
         stats = await sync_from_vndb_pg()
         print(stats)
+    elif task == "group_reads":
+        from app.services import hikaru_import, muramasa_import
+
+        print("hikaru:", await hikaru_import.run_import())
+        print("muramasa:", await muramasa_import.run_import())
     else:
         raise SystemExit(f"Unknown heavy task: {task}")
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit("Usage: heavy_task.py daily|similarity|leaderboards|external|jiten|pg_sync")
+        raise SystemExit("Usage: heavy_task.py daily|similarity|leaderboards|external|jiten|pg_sync|group_reads")
     asyncio.run(main(sys.argv[1]))

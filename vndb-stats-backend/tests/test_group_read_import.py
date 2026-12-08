@@ -240,3 +240,25 @@ def test_merge_group_read_events_dedupes_and_classifies():
     assert rec["vndb_id"] == "v10"
     assert rec["source"] == "hikaru"
     assert rec["progress"] is None
+
+
+def test_settings_resolves_bot_data_dirs_and_config_fallback():
+    from app.config import Settings
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        hikaru_dir = root / "hikaru"
+        muramasa_root = root / "muramasa"
+        muramasa_data = muramasa_root / "data"
+        hikaru_dir.mkdir(parents=True)
+        muramasa_data.mkdir(parents=True)
+        (muramasa_root / "config.json").write_text("{}", encoding="utf-8")
+
+        s = Settings(
+            _env_file=None,
+            hikaru_data_dir=str(hikaru_dir),
+            muramasa_data_dir=str(muramasa_data),
+        )
+        assert s.hikaru_db_path == str(hikaru_dir / "db.sqlite3")
+        assert s.muramasa_db_path == str(muramasa_data / "vnbot.db")
+        assert s.muramasa_config_path == str(muramasa_root / "config.json")

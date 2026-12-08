@@ -29,9 +29,10 @@ staff, or any bulk data. Use the local database via app/db/models.py instead.
 """
 
 import json
+import os
 from functools import lru_cache
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -110,9 +111,11 @@ class Settings(BaseSettings):
     # hikaru's data dir (HIKARU_DATA_DIR) read-only at /hikaru-data, so the DB
     # path is fixed in-container; only the mount dir + guild id vary per env.
     hikaru_db_path: str = "/hikaru-data/db.sqlite3"  # mounted hikaru SQLite (override only if mount differs)
+    hikaru_data_dir: str | None = None
     # Muramasa -> calendar import (same-server, read-only). The worker mounts
     # muramasa's data dir (MURAMASA_DATA_DIR) read-only at /muramasa-data.
     muramasa_db_path: str = "/muramasa-data/vnbot.db"
+    muramasa_data_dir: str | None = None
     muramasa_config_path: str = "/muramasa-data/config.json"
     # The bot's home guild: used for slash-command sync and as the default hikaru
     # import source. Same VNCR id the bot config reads from DISCORD_GUILD_ID.
@@ -197,6 +200,8 @@ class Settings(BaseSettings):
         "egs_database_url",
         "bangumi_database_url",
         "jiten_database_url",
+        "hikaru_data_dir",
+        "muramasa_data_dir",
         mode="before",
     )
     @classmethod
@@ -204,6 +209,43 @@ class Settings(BaseSettings):
         if isinstance(v, str) and v.strip() == "":
             return None
         return v
+
+    @model_validator(mode="after")
+    def _resolve_bot_data_dirs(self):
+        if (
+            self.hikaru_data_dir
+            and self.hikaru_db_path == "/hikaru-data/db.sqlite3"
+            and not os.path.exists(self.hikaru_db_path)
+        ):
+            if self.hikaru_data_dir.endswith((".sqlite3", ".db")) or os.path.isfile(self.hikaru_data_dir):
+                self.hikaru_db_path = self.hikaru_data_dir
+            else:
+                self.hikaru_db_path = os.path.join(self.hikaru_data_dir, "db.sqlite3")
+
+        if (
+            self.muramasa_data_dir
+            and self.muramasa_db_path == "/muramasa-data/vnbot.db"
+            and not os.path.exists(self.muramasa_db_path)
+        ):
+            if self.muramasa_data_dir.endswith((".sqlite3", ".db")) or os.path.isfile(self.muramasa_data_dir):
+                self.muramasa_db_path = self.muramasa_data_dir
+            else:
+                self.muramasa_db_path = os.path.join(self.muramasa_data_dir, "vnbot.db")
+
+        if (
+            self.muramasa_config_path == "/muramasa-data/config.json"
+            and not os.path.exists(self.muramasa_config_path)
+        ):
+            db_dir = os.path.dirname(self.muramasa_db_path)
+            for candidate in (
+                os.path.join(db_dir, "config.json"),
+                os.path.join(os.path.dirname(db_dir), "config.json"),
+            ):
+                if os.path.exists(candidate):
+                    self.muramasa_config_path = candidate
+                    break
+
+        return self
 
     @field_validator("cors_origins", mode="before")
     @classmethod

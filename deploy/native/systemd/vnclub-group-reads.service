@@ -1,0 +1,19 @@
+[Unit]
+Description=VN Club group-read sync (Hikaru and Muramasa)
+Documentation=file:///srv/vnclub/deploy/native/SETUP.md
+After=network-online.target postgresql.service redis-server.service
+Requires=postgresql.service redis-server.service
+
+[Service]
+Type=oneshot
+User=vnclub
+Group=vnclub
+WorkingDirectory=/srv/vnclub/vndb-stats-backend
+Environment=HOME=/srv/vnclub
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PATH=/srv/vnclub/vndb-stats-backend/.venv/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/etc/vnclub/api.env
+ExecStart=/srv/vnclub/vndb-stats-backend/.venv/bin/python /srv/vnclub/deploy/native/scripts/heavy_task.py group_reads
+NoNewPrivileges=true
+PrivateTmp=true

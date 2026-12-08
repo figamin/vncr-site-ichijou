@@ -24,5 +24,7 @@ systemctl daemon-reload
 
 sudo systemctl restart vnclub-api.service
 sudo systemctl restart vnclub-web.service
+sudo systemctl enable --now vnclub-group-reads.timer
+sudo systemctl start vnclub-group-reads.service || true
 
 echo "Updated. The API prestart runs schema/data migrations on restart."

@@ -1,0 +1,10 @@
+[Unit]
+Description=Sync VN Club group reads every 15 minutes
+Documentation=file:///srv/vnclub/deploy/native/SETUP.md
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target
