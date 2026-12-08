@@ -6,6 +6,7 @@ import type { CommunityPulse } from '@/lib/community-pulse';
 
 import { AdvanceMarker } from './AdvanceMarker';
 import { PulseLine } from './PulseLine';
+import { WhatsNewSection } from './WhatsNewSection';
 
 /**
  * The hero, arranged the way a visual novel arranges a screen.
@@ -111,6 +112,8 @@ export function TextBox({ pulse, advanceTo }: TextBoxProps) {
             </Link>
           ))}
         </nav>
+
+        <WhatsNewSection />
 
         {/* The two places a returning member goes that are not part of the site's content. */}
         <div className="tb-aside">

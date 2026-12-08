@@ -6,7 +6,6 @@ import { DailyDigest } from '@/components/home/DailyDigest';
 import { FunFeatures } from '@/components/home/FunFeatures';
 import { FeaturedVNs } from '@/components/home/FeaturedVNs';
 import { GroupReadCard, EmptyGroupReadCard } from '@/components/home/GroupReadCard';
-import { WhatsNewSection } from '@/components/home/WhatsNewSection';
 import { getVNOfTheDay } from '@/lib/vn-of-the-day';
 import { getWordOfTheDay } from '@/lib/word-of-the-day';
 import { getFrontPageGroupReads, type GroupReadCardData } from '@/lib/events';
@@ -176,8 +175,6 @@ export default async function Home() {
       />
       <div className="w-full">
         <TextBox pulse={pulse} advanceTo="club" />
-
-        <WhatsNewSection />
 
         {/* The band's heading and its label live inside the shelf, so with nothing to shelve
             the whole band goes rather than leaving a tinted strip with no accessible name. */}
