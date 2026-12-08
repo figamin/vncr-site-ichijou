@@ -262,3 +262,76 @@ def test_settings_resolves_bot_data_dirs_and_config_fallback():
         assert s.hikaru_db_path == str(hikaru_dir / "db.sqlite3")
         assert s.muramasa_db_path == str(muramasa_data / "vnbot.db")
         assert s.muramasa_config_path == str(muramasa_root / "config.json")
+
+
+def test_dedupe_calendar_events_keeps_only_latest_started():
+    older_gr = {
+        "id": 10,
+        "event_type": "group_read",
+        "title": "Group Read: Older",
+        "start_at": "2026-11-01T00:00:00+00:00",
+        "url": "/vn/10/",
+        "created_by": "muramasa",
+    }
+    newer_gr_hikaru = {
+        "id": 11,
+        "event_type": "group_read",
+        "title": "Group Read: Newer",
+        "start_at": "2026-12-01T00:00:00+00:00",
+        "url": "/vn/20/",
+        "created_by": "hikaru",
+    }
+    newer_gr_muramasa = {
+        "id": 12,
+        "event_type": "group_read",
+        "title": "Group Read: Newer",
+        "start_at": "2026-12-01T00:00:00+00:00",
+        "url": "/vn/20/",
+        "created_by": "muramasa",
+    }
+    dup_movie_old = {
+        "id": 20,
+        "event_type": "movie_night",
+        "title": "Movie Night: Film",
+        "start_at": "2026-12-05T20:00:00+00:00",
+        "url": "https://example.com/movie/1",
+        "created_by": "ichijou",
+    }
+    dup_movie_new = {
+        "id": 21,
+        "event_type": "movie_night",
+        "title": "Movie Night: Film",
+        "start_at": "2026-12-12T20:00:00+00:00",
+        "url": "https://example.com/movie/1",
+        "created_by": "ichijou",
+    }
+
+    deduped = events_service.dedupe_calendar_events(
+        [older_gr, newer_gr_hikaru, newer_gr_muramasa, dup_movie_old, dup_movie_new]
+    )
+    assert [e["id"] for e in deduped] == [12, 21]
+
+
+def test_merge_group_read_events_returns_only_single_latest_active():
+    now = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+    older = _make_event(
+        1,
+        title="Group Read: Older Active",
+        start_at=now - timedelta(days=20),
+        end_at=now + timedelta(days=10),
+        created_by="muramasa",
+        extra_data={"source": "muramasa", "vndb_id": "v1", "cycle_id": 1, "cycle_number": 14, "cycle_status": "active"},
+    )
+    newer = _make_event(
+        2,
+        title="Group Read: Newer Active",
+        start_at=now - timedelta(days=2),
+        end_at=now + timedelta(days=28),
+        created_by="muramasa",
+        extra_data={"source": "muramasa", "vndb_id": "v2", "cycle_id": 2, "cycle_number": 15, "cycle_status": "active"},
+    )
+
+    merged = events_service.merge_group_read_events([older, newer], now)
+    assert len(merged["active"]) == 1
+    assert merged["active"][0]["vndb_id"] == "v2"
+    assert merged["active"][0]["cycle_number"] == 15

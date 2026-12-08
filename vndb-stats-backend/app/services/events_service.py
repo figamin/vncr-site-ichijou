@@ -150,13 +150,14 @@ async def enrich_with_covers(db: AsyncSession, items: list[dict]) -> list[dict]:
 
 
 async def get_month(db: AsyncSession, year: int, month: int) -> list[Event]:
-    """Active events overlapping the given month."""
+    """Active events overlapping the given month (excluding retired vn_of_season)."""
     start, end = _month_window(year, month)
     result = await db.execute(
         select(Event)
         .where(
             and_(
                 Event.is_active.is_(True),
+                Event.event_type != "vn_of_season",
                 Event.start_at < end,
                 func.coalesce(Event.end_at, Event.start_at) >= start,
             )
@@ -203,12 +204,13 @@ async def get_month_session_dates(db: AsyncSession, year: int, month: int) -> tu
 
 
 async def get_upcoming(db: AsyncSession, now: datetime, limit: int = 20) -> list[Event]:
-    """Active events that have not yet ended, soonest first."""
+    """Active events that have not yet ended, soonest first (excluding retired vn_of_season)."""
     result = await db.execute(
         select(Event)
         .where(
             and_(
                 Event.is_active.is_(True),
+                Event.event_type != "vn_of_season",
                 func.coalesce(Event.end_at, Event.start_at) >= now,
             )
         )
@@ -218,6 +220,54 @@ async def get_upcoming(db: AsyncSession, now: datetime, limit: int = 20) -> list
     return list(result.scalars().all())
 
 
+def _event_recency_key(item: dict) -> tuple[str, int, int]:
+    """Sort key for picking the latest-started event when deduplicating."""
+    return (
+        str(item.get("start_at") or ""),
+        1 if item.get("created_by") == "muramasa" else 0,
+        int(item.get("id") or 0),
+    )
+
+
+def dedupe_calendar_events(items: list[dict]) -> list[dict]:
+    """Deduplicate stored calendar events, keeping only the one started latest.
+
+    For ``group_read``, only the single latest-started row is kept. For other
+    event types, rows sharing ``(event_type, url)`` or
+    ``(event_type, normalized_title, start_day)`` are collapsed to the latest-started.
+    """
+    latest_group_read: dict | None = None
+    best_by_key: dict[tuple, dict] = {}
+    order_keys: list[tuple] = []
+
+    for item in items:
+        ev_type = item.get("event_type")
+        if ev_type == "group_read":
+            if latest_group_read is None or _event_recency_key(item) > _event_recency_key(latest_group_read):
+                latest_group_read = item
+            continue
+
+        url = (item.get("url") or "").strip()
+        if url:
+            key: tuple = ("url", ev_type, url)
+        else:
+            title = (item.get("title") or "").strip().lower()
+            day = str(item.get("start_at") or "")[:10]
+            key = ("title_day", ev_type, title, day)
+
+        if key not in best_by_key:
+            best_by_key[key] = item
+            order_keys.append(key)
+        elif _event_recency_key(item) > _event_recency_key(best_by_key[key]):
+            best_by_key[key] = item
+
+    out = [best_by_key[k] for k in order_keys]
+    if latest_group_read is not None:
+        out.append(latest_group_read)
+    out.sort(key=lambda e: str(e.get("start_at") or ""))
+    return out
+
+
 async def get_upcoming_merged(db: AsyncSession, now: datetime) -> list[dict]:
     """Stored upcoming events + computed recurring ones, deduped and sorted.
 
@@ -225,7 +275,7 @@ async def get_upcoming_merged(db: AsyncSession, now: datetime) -> list[dict]:
     show the same list. Returns serialized dicts (not sliced; callers slice).
     """
     rows = await get_upcoming(db, now, limit=100)
-    db_items = [event_to_dict(e) for e in rows]
+    db_items = dedupe_calendar_events([event_to_dict(e) for e in rows])
     movie_dates, roudoku_dates = await get_session_dates(
         db, now - _SLOT_PAD, now + _UPCOMING_SESSION_WINDOW
     )
@@ -278,6 +328,7 @@ async def get_window(db: AsyncSession, start: datetime, end: datetime) -> list[E
         .where(
             and_(
                 Event.is_active.is_(True),
+                Event.event_type != "vn_of_season",
                 Event.start_at < end,
                 func.coalesce(Event.end_at, Event.start_at + OPEN_ENDED_GRACE) >= start,
             )
@@ -297,7 +348,7 @@ async def get_window_merged(db: AsyncSession, start: datetime, end: datetime) ->
     where it already lives, in recurring_events, fed by the same padded session
     dates the month view uses.
     """
-    db_items = [event_to_dict(ev) for ev in await get_window(db, start, end)]
+    db_items = dedupe_calendar_events([event_to_dict(ev) for ev in await get_window(db, start, end)])
     movie_dates, roudoku_dates = await get_session_dates(db, start - _SLOT_PAD, end + _SLOT_PAD)
     computed: list[dict] = []
     for year, month in _months_spanned(start, end):
@@ -669,9 +720,12 @@ def merge_group_read_events(rows: list[Event], now: datetime) -> dict[str, list[
         elif status == "completed":
             completed_items.append(item)
 
-    active_items.sort(key=lambda x: x["start_at"] or "", reverse=True)
+    active_items.sort(
+        key=lambda x: (x["start_at"] or "", 1 if x.get("source") == "muramasa" else 0, int(x.get("id") or 0)),
+        reverse=True,
+    )
     completed_items.sort(key=lambda x: x["start_at"] or "", reverse=True)
-    return {"active": active_items, "recent": completed_items[:4]}
+    return {"active": active_items[:1], "recent": completed_items[:4]}
 
 
 async def get_group_reads(db: AsyncSession, now: datetime) -> dict[str, list[dict]]:

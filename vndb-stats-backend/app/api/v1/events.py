@@ -43,7 +43,7 @@ async def list_month(
         return cached
 
     rows = await events.get_month(db, year, month)
-    db_items = [events.event_to_dict(e) for e in rows]
+    db_items = events.dedupe_calendar_events([events.event_to_dict(e) for e in rows])
     await events.enrich_with_covers(db, db_items)  # blur-capable covers for the site
     movie_dates, roudoku_dates = await events.get_month_session_dates(db, year, month)
     items = db_items + recurring_events.for_month(

@@ -18,7 +18,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = generatePageMetadata({
   title: 'Visual Novel Club Events and Calendar',
   description:
-    'Community calendar for the VN Club: VN of the Month, VN of the Season, the weekly Movie Night, and the roudoku session where the club reads a very short visual novel aloud together.',
+    'Community calendar for the VN Club: Group Read, the weekly Movie Night, and the roudoku session where the club reads a very short visual novel aloud together.',
   path: '/events/',
 });
 
@@ -38,7 +38,7 @@ function buildEventsJsonLd(events: EventItem[]) {
     '@type': 'CollectionPage',
     name: 'VN Club Events & Calendar',
     description:
-      'Upcoming VN Club events: VN of the Month, VN of the Season, weekly Movie Night and Roudoku, and special events.',
+      'Upcoming VN Club events: Group Read, weekly Movie Night and Roudoku, and special events.',
     url: `${SITE_URL}/events/`,
     isPartOf: { '@type': 'WebSite', name: 'VN Club', url: SITE_URL },
     mainEntity: {
@@ -101,7 +101,7 @@ export default async function EventsPage({
         <header className="mb-8">
           <h1 className="sec-title">Events &amp; Calendar</h1>
           <p className="mt-3 max-w-2xl text-sm text-[color:var(--text-secondary)]">
-            VN of the Month, VN of the Season, weekly Movie Night and Roudoku, and special events
+            Group Read, weekly Movie Night and Roudoku, and special events
             for the VN Club community. All times shown in your local timezone.
           </p>
           <p className="mt-2 text-sm text-[color:var(--nezu)]">

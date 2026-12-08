@@ -131,9 +131,9 @@ export async function getFrontPageGroupReads(revalidate = 300): Promise<FrontPag
   };
 
   if (rawActive.length > 0) {
-    const resolved = await Promise.all(rawActive.map(resolveItem));
+    const latest = await resolveItem(rawActive[0]);
     return {
-      active: resolved.filter((x): x is GroupReadCardData => x !== null),
+      active: latest ? [latest] : [],
       recent: [],
       nowMs,
     };

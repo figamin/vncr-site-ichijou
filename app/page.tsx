@@ -208,14 +208,8 @@ export default async function Home() {
                 <span aria-hidden>&rarr;</span>
               </Link>
             </div>
-            {activeGroupReadsSafe.length === 1 ? (
+            {activeGroupReadsSafe.length > 0 ? (
               <GroupReadCard item={activeGroupReadsSafe[0]} variant="active" wide nowMs={nowMs} />
-            ) : activeGroupReadsSafe.length >= 2 ? (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {activeGroupReadsSafe.map((item) => (
-                  <GroupReadCard key={item.id} item={item} variant="active" nowMs={nowMs} />
-                ))}
-              </div>
             ) : recentGroupReadsSafe.length > 0 ? (
               <GroupReadCard item={recentGroupReadsSafe[0]} variant="recent" wide nowMs={nowMs} />
             ) : (

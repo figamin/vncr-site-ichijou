@@ -19,13 +19,18 @@ def test_sundays_in_month():
     assert [d.day for d in r._weekdays_in_month(2026, 6, r.ROUDOKU_WEEKDAY)] == [7, 14, 21, 28]
 
 
-def test_december_vn_month_voting_rolls_to_january():
-    # December's calendar shows next January's VN-of-the-Month voting window, so the
-    # title + key must roll the year over.
-    vm = [e for e in r.for_month(2026, 12) if e["event_type"] == "vn_month_voting"]
-    assert len(vm) == 1
-    assert "January" in vm[0]["title"]
-    assert vm[0]["external_key"] == "auto:vn_month_voting:2027-01"
+def test_december_group_read_voting_rolls_to_january():
+    # December's calendar shows next January's Group VN Voting window, and neither
+    # vn_month_voting nor vn_season_voting is emitted anymore.
+    events = r.for_month(2026, 12)
+    gv = [e for e in events if e["event_type"] == "group_read_voting"]
+    assert len(gv) == 1
+    assert gv[0]["title"] == "Group VN Voting"
+    assert gv[0]["external_key"] == "auto:group_read_voting:2027-01"
+    assert not [e for e in events if e["event_type"] in ("vn_month_voting", "vn_season_voting")]
+    up = r.upcoming(datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc))
+    assert not [e for e in up if e["event_type"] in ("vn_month_voting", "vn_season_voting")]
+    assert any(e["event_type"] == "group_read_voting" for e in up)
 
 
 def test_equinox_days_2026():

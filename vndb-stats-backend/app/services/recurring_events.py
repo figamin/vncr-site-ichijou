@@ -19,7 +19,10 @@ _TYPE_SEASON_START = 4
 _TYPE_HOLIDAY = 5
 _TYPE_ANNIVERSARY = 6
 _TYPE_ROUDOKU = 7
+_TYPE_GROUP_READ_VOTING = 8
 
+# Days before the 1st that Group VN Voting opens.
+GROUP_READ_VOTING_LEAD_DAYS = 7
 # Days before the 1st that VN-of-the-month voting opens.
 VN_MONTH_VOTING_LEAD_DAYS = 7
 # Days before a new season starts that VN-of-the-season voting opens.
@@ -55,6 +58,32 @@ def _add_month(year: int, month: int) -> tuple[int, int]:
 def _synthetic_id(type_code: int, year: int, month: int) -> int:
     # Negative so it never collides with a positive DB row id.
     return -(type_code * 1_000_000 + year * 100 + month)
+
+
+def _group_read_voting_window(target_year: int, target_month: int) -> dict:
+    """Voting window for the next Group Read VN.
+
+    Opens GROUP_READ_VOTING_LEAD_DAYS before the 1st and ends the day before
+    the 1st, i.e. the last week of the previous month.
+    """
+    target_first = _first_of_month(target_year, target_month)
+    open_at = target_first - timedelta(days=GROUP_READ_VOTING_LEAD_DAYS)
+    end_at = target_first - timedelta(minutes=1)
+    return {
+        "id": _synthetic_id(_TYPE_GROUP_READ_VOTING, target_year, target_month),
+        "event_type": "group_read_voting",
+        "title": "Group VN Voting",
+        "description": "Nominate and vote for the next Group Read visual novel in Discord.",
+        "start_at": open_at.isoformat(),
+        "end_at": end_at.isoformat(),
+        "all_day": True,
+        "image_url": None,
+        "url": None,
+        "location": None,
+        "is_active": True,
+        "external_key": f"auto:group_read_voting:{target_year}-{target_month:02d}",
+        "created_by": "auto",
+    }
 
 
 def _vn_month_voting_window(target_year: int, target_month: int) -> dict:
@@ -352,9 +381,7 @@ def for_month(
     skip = skip_movie_dates or set()
     skip_roudoku = skip_roudoku_dates or set()
     ny, nm = _add_month(year, month)
-    out = [_vn_month_voting_window(ny, nm)]
-    if nm in _SEASON_START_MONTHS:
-        out.append(_vn_season_voting_window(ny, nm))
+    out = [_group_read_voting_window(ny, nm)]
     for sat in _saturdays_in_month(year, month):
         if not _slot_taken(sat, skip):
             out.append(_movie_night_event(sat))
@@ -388,13 +415,9 @@ def upcoming(
     out: list[dict] = []
     y, m = now.year, now.month
     for _ in range(months_ahead + 1):
-        ev = _vn_month_voting_window(y, m)
+        ev = _group_read_voting_window(y, m)
         if datetime.fromisoformat(ev["end_at"]) >= now:
             out.append(ev)
-        if m in _SEASON_START_MONTHS:
-            sev = _vn_season_voting_window(y, m)
-            if datetime.fromisoformat(sev["end_at"]) >= now:
-                out.append(sev)
         for (am, ad), (name, desc) in _ANNIVERSARIES.items():
             if am == m:
                 aev = _anniversary_event(y, m, ad, name, desc)

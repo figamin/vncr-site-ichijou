@@ -33,6 +33,11 @@ export const EVENT_META: Record<string, EventMeta> = {
     Icon: BookOpen,
     ...MONTH,
   },
+  group_read_voting: {
+    label: 'Group VN Voting',
+    Icon: Vote,
+    ...VOTING,
+  },
   vn_of_month: {
     label: 'VN of the Month',
     Icon: Sparkles,

@@ -191,7 +191,7 @@ export const navigation: NavSection[] = [
       { title: 'News', slug: 'news', description: 'Japanese releases, announcements and industry news, gathered daily' },
       { title: 'Upcoming Releases', slug: 'news/upcoming', description: 'Visual novels with a release date still ahead' },
       { title: 'Word of the Day', slug: 'word-of-the-day', description: 'A Japanese word a day, with example sentences drawn from visual novels' },
-      { title: 'Events', slug: 'events', description: 'Club calendar: VN of the Month and Season, Movie Night, Roudoku' },
+      { title: 'Events', slug: 'events', description: 'Club calendar: Group Read, Movie Night, Roudoku' },
       { title: 'Past Club Picks', slug: 'events/history', description: 'Everything the club has picked together, newest first' },
       { title: 'Random Picker', slug: 'random', description: 'Roll for a title, with filters for tag, length, rating and language' },
       { title: 'Quiz', slug: 'quiz', description: 'Kana practice quiz' },
