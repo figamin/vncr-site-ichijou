@@ -71,7 +71,7 @@ export function FunFeatures({ fallbackCovers, pulse }: FunFeaturesProps) {
         <div className="sec-head">
           <div>
             <h2 id="fun" className="sec-title">
-              Things to play with
+              Tools
             </h2>
           </div>
         </div>
@@ -80,7 +80,6 @@ export function FunFeatures({ fallbackCovers, pulse }: FunFeaturesProps) {
           <FunCard
             href="/tierlist/"
             name="Tier List"
-            blurb="Drag your VNDB ratings into tiers, name the tiers, export the picture."
           >
             {/* Two tiers with their labels, which is the whole interface in miniature. */}
             <span className="fun-tier">
@@ -99,7 +98,6 @@ export function FunFeatures({ fallbackCovers, pulse }: FunFeaturesProps) {
           <FunCard
             href="/3x3-maker/"
             name="3x3 Maker"
-            blurb="The nine you would show someone, cropped and exported as one image."
           >
             <span className="fun-nine">
               {Array.from({ length: PREVIEW_COVERS }, (_, i) => (
@@ -111,7 +109,6 @@ export function FunFeatures({ fallbackCovers, pulse }: FunFeaturesProps) {
           <FunCard
             href="/roulette/"
             name="Roulette"
-            blurb="Put the shortlist on a wheel and let it decide. Group mode splits it between friends."
           >
             <span className="fun-wheel" aria-hidden>
               <span className="fun-wheel-face" />
@@ -122,7 +119,6 @@ export function FunFeatures({ fallbackCovers, pulse }: FunFeaturesProps) {
           <FunCard
             href="/higher-or-lower/"
             name="Higher or Lower"
-            blurb="Two titles, one question: which one does everybody rate higher?"
           >
             <span className="fun-versus">
               <Art src={at(5)} />
@@ -136,7 +132,6 @@ export function FunFeatures({ fallbackCovers, pulse }: FunFeaturesProps) {
           <FunCard
             href="/random/"
             name="Random Picker"
-            blurb="Roll for something to read, narrowed by tag, length, rating and language."
           >
             <span className="fun-roll">
               <Art src={at(7)} />
@@ -148,7 +143,6 @@ export function FunFeatures({ fallbackCovers, pulse }: FunFeaturesProps) {
           <FunCard
             href="/quiz/"
             name="Kana Quiz"
-            blurb="Hiragana and katakana on sight, with a streak to keep you honest."
           >
             <span className="fun-kana" aria-hidden>
               <span lang="ja">あ</span>
@@ -165,12 +159,10 @@ export function FunFeatures({ fallbackCovers, pulse }: FunFeaturesProps) {
 function FunCard({
   href,
   name,
-  blurb,
   children,
 }: {
   href: string;
   name: string;
-  blurb: string;
   children: React.ReactNode;
 }) {
   return (
@@ -180,7 +172,6 @@ function FunCard({
           {children}
         </span>
         <span className="fun-name">{name}</span>
-        <span className="fun-blurb">{blurb}</span>
       </Link>
     </li>
   );

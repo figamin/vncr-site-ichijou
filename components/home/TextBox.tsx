@@ -65,7 +65,6 @@ export function TextBox({ pulse, advanceTo }: TextBoxProps) {
       <div className="tb-inner container mx-auto">
         <div className="panel panel--box on-box tb-box">
           <span className="tb-plates">
-            <span className="nameplate">VN Club</span>
             {/* The day the page was built, in UTC like the news pages: a masthead dates
                 itself, whatever day the figures beneath it reach. */}
             <span className="nameplate nameplate--quiet">

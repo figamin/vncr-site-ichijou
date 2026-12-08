@@ -139,7 +139,7 @@ export default function Footer() {
               </li>
               <li>
                 <a
-                  href="https://github.com/drinosaret/vn-club-resources"
+                  href="https://github.com/figamin/vncr-site-ichijou"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="transition-colors hover:text-[color:var(--kohaku)]"

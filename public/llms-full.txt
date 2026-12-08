@@ -161,6 +161,6 @@ Everything the club has picked together, newest first: the monthly and seasonal 
 - Built with Next.js, backed by FastAPI + PostgreSQL
 - VNDB data updated daily from official data dumps (not the API)
 - Over 50,000 visual novels indexed with characters, tags, staff, and release data
-- Open source: https://github.com/drinosaret/vn-club-resources
+- Open source: https://github.com/figamin/vncr-site-ichijou
 - RSS feed: https://vnclub.figamin.net/feed.xml
 - Sitemap: https://vnclub.figamin.net/sitemap.xml

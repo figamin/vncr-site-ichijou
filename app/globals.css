@@ -2492,9 +2492,10 @@ a:focus-visible > .rel-row {
 
 .fun-name {
   display: block;
-  padding: 0.875rem 1rem 0;
+  padding: 0.9rem 1rem;
+  text-align: center;
   font-family: var(--font-display);
-  font-size: 1rem;
+  font-size: 1.25rem;
   font-weight: 700;
   color: var(--ink);
 }
@@ -2504,14 +2505,6 @@ a:focus-visible > .rel-row {
 
 .dark .fun-card:hover .fun-name,
 .dark .fun-card:focus-visible .fun-name { color: var(--kohaku); }
-
-.fun-blurb {
-  display: block;
-  padding: 0.25rem 1rem 1rem;
-  font-size: 0.8125rem;
-  line-height: 1.45;
-  color: var(--nezu);
-}
 
 @media (prefers-reduced-motion: reduce) {
   .fun-card,

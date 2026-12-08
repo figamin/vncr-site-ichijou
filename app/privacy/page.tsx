@@ -85,7 +85,7 @@ export default function PrivacyPage() {
             log is never used to track or profile visitors, or shared with anyone unless the law
             requires it. You can see exactly what is recorded in{' '}
             <a
-              href="https://github.com/drinosaret/vn-club-resources/blob/main/deploy/nginx/nginx.conf"
+              href="https://github.com/figamin/vncr-site-ichijou/blob/main/deploy/nginx/nginx.conf"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -184,7 +184,7 @@ export default function PrivacyPage() {
             </a>
             , or open an issue on{' '}
             <a
-              href="https://github.com/drinosaret/vn-club-resources"
+              href="https://github.com/figamin/vncr-site-ichijou"
               target="_blank"
               rel="noopener noreferrer"
             >

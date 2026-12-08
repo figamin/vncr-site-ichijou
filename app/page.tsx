@@ -3,7 +3,6 @@ import { Users } from 'lucide-react';
 import { TextBox } from '@/components/home/TextBox';
 import { TheWeek } from '@/components/home/TheWeek';
 import { DailyDigest } from '@/components/home/DailyDigest';
-import { Directory } from '@/components/home/Directory';
 import { FunFeatures } from '@/components/home/FunFeatures';
 import { FeaturedVNs } from '@/components/home/FeaturedVNs';
 import { GroupReadCard, EmptyGroupReadCard } from '@/components/home/GroupReadCard';
@@ -16,7 +15,6 @@ import { getCommunityPulse } from '@/lib/community-pulse';
 import { getHomeNews } from '@/lib/home-news';
 import { getHotNow } from '@/lib/hot-now';
 import { getUpcomingReleases, UPCOMING_LIMIT_PREVIEW } from '@/lib/upcoming-releases';
-import { getSiteDirectorySections } from '@/lib/navigation';
 import { safeHomepageCover } from '@/lib/safe-cover';
 import type { Metadata } from 'next';
 import { safeJsonLdStringify, generateBreadcrumbJsonLd } from '@/lib/metadata-utils';
@@ -121,7 +119,6 @@ export default async function Home() {
       getUpcomingReleases(UPCOMING_LIMIT_PREVIEW),
       getHomeNews(),
     ]);
-  const directory = getSiteDirectorySections();
   const nowMs = groupReads.nowMs;
 
   const applySafeGroupRead = async (item: GroupReadCardData): Promise<GroupReadCardData> => {
@@ -180,6 +177,8 @@ export default async function Home() {
       <div className="w-full">
         <TextBox pulse={pulse} advanceTo="club" />
 
+        <WhatsNewSection />
+
         {/* The band's heading and its label live inside the shelf, so with nothing to shelve
             the whole band goes rather than leaving a tinted strip with no accessible name. */}
         {shelfVNs.length > 0 && (
@@ -228,10 +227,6 @@ export default async function Home() {
 
         <FunFeatures fallbackCovers={featuredVNs} pulse={pulse} />
 
-        <Directory directory={directory} />
-
-        <WhatsNewSection />
-
         {/* 6. Community CTA */}
         <section className="join-band on-box">
           <div className="container mx-auto px-4 max-w-4xl text-center">
@@ -251,7 +246,7 @@ export default async function Home() {
                 Join Discord
               </Link>
               <a
-                href="https://github.com/drinosaret/vn-club-resources"
+                href="https://github.com/figamin/vncr-site-ichijou"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="cta-btn"

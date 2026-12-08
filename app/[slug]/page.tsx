@@ -286,7 +286,7 @@ export default async function GuidePage({ params }: { params: Promise<{ slug: st
                   )}
                 </div>
                 <a
-                  href={`https://github.com/drinosaret/vn-club-resources/edit/main/content/guides/${slug}.mdx`}
+                  href={`https://github.com/figamin/vncr-site-ichijou/edit/main/content/guides/${slug}.mdx`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 sm:ml-auto px-4 py-2 rounded-xs border border-[color:var(--rule)] hover:border-[color:var(--kohaku)] text-[color:var(--nezu)] hover:text-[color:var(--ink)] transition-colors"

@@ -138,7 +138,7 @@ const organizationSchema = {
   description: 'A community for people serious about Japanese visual novels, who read them in the original Japanese.',
   sameAs: [
     'https://discord.gg/Ze7dYKVTHf',
-    'https://github.com/drinosaret/vn-club-resources',
+    'https://github.com/figamin/vncr-site-ichijou',
   ],
   knowsAbout: ['Japanese visual novels', 'Visual novel databases', 'Reading in Japanese', 'Text hooking', 'Immersion reading'],
 };

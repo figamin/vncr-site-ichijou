@@ -92,7 +92,7 @@ export default function TermsPage() {
             </a>
             . Source code is available on{' '}
             <a
-              href="https://github.com/drinosaret/vn-club-resources"
+              href="https://github.com/figamin/vncr-site-ichijou"
               target="_blank"
               rel="noopener noreferrer"
             >
