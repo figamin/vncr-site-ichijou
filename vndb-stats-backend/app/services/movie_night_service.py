@@ -168,86 +168,27 @@ def _build_nomination(cycle_id: int, film: dict, user_id: int) -> MovieNominatio
 async def add_nomination(
     db: AsyncSession, cycle_id: int, film: dict, user_id: int
 ) -> tuple[MovieNomination | None, str]:
-    """Add a film to the pool, one nomination per user (mirrors hikaru). Returns
-    (nomination, status):
+    """Add a film to the pool (users may nominate multiple films, up to MAX_POOL).
+
+    Returns (nomination, status):
       'ok'        - added a new nomination
-      'swapped'   - replaced the user's previous nomination (no others had voted for it)
-      'locked'    - the user's nomination already has votes from others; left unchanged
-      'same'      - the user already holds exactly this film; nothing changed
+      'same'      - this user already nominated this film; nothing changed
       'duplicate' - another member already nominated this film
-      'cap'       - the pool is full (only reachable when the user holds none yet)
+      'cap'       - the pool is full
     """
-    # A film lives in the pool once (unique (cycle_id, tmdb_id)); if another member
-    # already nominated it, this user can't take it.
-    other = (
+    existing = (
         await db.execute(
             select(MovieNomination).where(
                 MovieNomination.cycle_id == cycle_id,
                 MovieNomination.tmdb_id == film["tmdb_id"],
-                MovieNomination.nominated_by != user_id,
             )
         )
     ).scalar_one_or_none()
-    if other is not None:
+    if existing is not None:
+        if existing.nominated_by == user_id:
+            return existing, "same"
         return None, "duplicate"
 
-    # The user's current nomination(s): normally 0 or 1, but a legacy pool may hold
-    # more, so collapse them all on the next nominate.
-    mine = list(
-        (
-            await db.execute(
-                select(MovieNomination).where(
-                    MovieNomination.cycle_id == cycle_id,
-                    MovieNomination.nominated_by == user_id,
-                )
-            )
-        ).scalars().all()
-    )
-    if len(mine) == 1 and mine[0].tmdb_id == film["tmdb_id"]:
-        return mine[0], "same"
-
-    if mine:
-        # Don't let a member swap away a nomination once OTHER people have voted for it:
-        # that would silently wipe their votes and invites abuse (gather votes, then swap
-        # the film out). Their own vote doesn't count. Admins can still change it via
-        # Manage pool.
-        others = (
-            await db.execute(
-                select(func.count(MovieVote.user_id)).where(
-                    MovieVote.nomination_id.in_([n.id for n in mine]),
-                    MovieVote.user_id != user_id,
-                )
-            )
-        ).scalar_one()
-        if others:
-            return mine[0], "locked"
-        # Swap: drop the user's old film(s) and any votes for them, then add the new
-        # one. If an old film was this week's pick, clear the pick + its /events row,
-        # same as an admin removal.
-        cycle = await db.get(MovieNightCycle, cycle_id)
-        was_pick = cycle is not None and cycle.winner_nomination_id in {n.id for n in mine}
-        await db.execute(
-            delete(MovieVote).where(MovieVote.nomination_id.in_([n.id for n in mine]))
-        )
-        for n in mine:
-            await db.delete(n)
-        if was_pick:
-            cycle.winner_nomination_id = None
-            cycle.closes_at = None  # disarm the deadline, like remove_nomination
-            if cycle.scheduled_for:
-                await db.execute(delete(Event).where(Event.external_key == _event_key(cycle)))
-        # Flush the deletes before inserting so re-picking a film the user already
-        # held (legacy multi-nom) doesn't collide on unique (cycle_id, tmdb_id).
-        await db.flush()
-        nom = _build_nomination(cycle_id, film, user_id)
-        db.add(nom)
-        await db.commit()
-        await db.refresh(nom)
-        if was_pick:
-            await events_service.invalidate_events_cache()
-        return nom, "swapped"
-
-    # User holds nothing yet: a genuine add, subject to the pool cap.
     if await count_nominations(db, cycle_id) >= MAX_POOL:
         return None, "cap"
     nom = _build_nomination(cycle_id, film, user_id)

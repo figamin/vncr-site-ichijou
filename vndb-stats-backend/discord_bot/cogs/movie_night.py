@@ -1058,8 +1058,7 @@ class NominatePickSelect(discord.ui.Select):
             if reason:
                 await interaction.response.edit_message(content=reason, view=None)
                 return
-            nom, status = await mn.add_nomination(db, view.cycle_id, film, interaction.user.id)
-            locked_title = nom.title if status == "locked" and nom else None
+            _nom, status = await mn.add_nomination(db, view.cycle_id, film, interaction.user.id)
 
         if status == "cap":
             await interaction.response.edit_message(
@@ -1076,17 +1075,8 @@ class NominatePickSelect(discord.ui.Select):
                 content=f"You've already nominated **{film['title']}**.", view=None
             )
             return
-        if status == "locked":
-            await interaction.response.edit_message(
-                content=f"Your current pick **{locked_title}** already has votes, so it can't be swapped.",
-                view=None,
-            )
-            return
 
-        # One nomination per person: a new film for someone who already nominated
-        # replaces their old pick rather than stacking.
-        verb = "Swapped your nomination to" if status == "swapped" else "Added"
-        await interaction.response.edit_message(content=f"✅ {verb} **{film['title']}**!", view=None)
+        await interaction.response.edit_message(content=f"✅ Added **{film['title']}**!", view=None)
         await refresh_public_vote_message(interaction.client, view.cycle_id)
 
 
