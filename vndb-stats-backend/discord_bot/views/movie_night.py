@@ -187,8 +187,8 @@ class _ShowtimeModal(ui.Modal, title="Schedule Movie Night"):
         self.showtime: datetime | None = None
         self.use_default = False
         self.showtime_input = ui.TextInput(
-            label=f"Showtime ({cog._timezone}, blank = weekly default)",
-            placeholder=default_hint or "2026-06-21 12:00",
+            label=f"Showtime ({cog._timezone})"[:45],
+            placeholder=default_hint or "YYYY-MM-DD HH:MM (blank = default)",
             default=default_hint or None,
             required=False,
             max_length=16,
@@ -345,7 +345,7 @@ class _TimeModal(ui.Modal, title="Default showtime"):
         self.cog = cog
         self.saved = False
         self.time_input = ui.TextInput(
-            label=f"Weekly time HH:MM ({cog._timezone})",
+            label=f"Weekly time HH:MM ({cog._timezone})"[:45],
             placeholder="12:00",
             default=cog._show_time or None,
             required=False,
