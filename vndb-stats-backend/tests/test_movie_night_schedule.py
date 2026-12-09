@@ -98,16 +98,32 @@ def test_ping_mentions_handles_the_everyone_role():
     assert mentions.everyone is True and mentions.roles is False
 
 
-def test_rollover_at_opens_sunday_midnight_club_local():
-    # Saturday 12:00 EST (17:00 UTC) -> Sunday 00:00 EST (05:00 UTC)
+def test_rollover_at_opens_sunday_1pm_cet():
     c = cog()
-    assert c._rollover_at(utc(2026, 11, 7, 17, 0)) == utc(2026, 11, 8, 5, 0)
+    # Saturday Dec 19 2026 12:00 EST (17:00 UTC) -> Sunday Dec 20 13:00 CET (12:00 UTC)
+    assert c._rollover_at(utc(2026, 12, 19, 17, 0)) == utc(2026, 12, 20, 12, 0)
 
-    # Late-night Saturday 23:00 EST (Sun 04:00 UTC) -> respects AUTO_RESET_AFTER (+2h = Sun 06:00 UTC)
-    assert c._rollover_at(utc(2026, 11, 8, 4, 0)) == utc(2026, 11, 8, 6, 0)
+    # Late-night Saturday Dec 19 23:00 EST (Sun Dec 20 04:00 UTC) -> Sunday Dec 20 13:00 CET (12:00 UTC)
+    assert c._rollover_at(utc(2026, 12, 20, 4, 0)) == utc(2026, 12, 20, 12, 0)
 
-    # DST boundary: Saturday Oct 31 2026 12:00 EDT (16:00 UTC) -> Sunday Nov 1 00:00 EDT (04:00 UTC)
-    assert c._rollover_at(utc(2026, 10, 31, 16, 0)) == utc(2026, 11, 1, 4, 0)
+    # Summer CEST: Saturday Jul 11 2026 16:00 UTC -> Sunday Jul 12 13:00 CEST (11:00 UTC)
+    assert c._rollover_at(utc(2026, 7, 11, 16, 0)) == utc(2026, 7, 12, 11, 0)
+
+
+def test_closes_for_friday_8pm_cet():
+    now = utc(2026, 12, 13, 12, 0)
+    # Saturday Dec 19 12:00 EST (17:00 UTC) -> Friday Dec 18 20:00 CET (19:00 UTC)
+    assert MovieNightCog._closes_for(utc(2026, 12, 19, 17, 0), now) == utc(2026, 12, 18, 19, 0)
+
+    # Late-night Saturday Dec 19 23:00 EST (Sun Dec 20 04:00 UTC) -> Friday Dec 18 20:00 CET (19:00 UTC)
+    assert MovieNightCog._closes_for(utc(2026, 12, 20, 4, 0), now) == utc(2026, 12, 18, 19, 0)
+
+    # Summer CEST: Saturday Jul 11 2026 16:00 UTC -> Friday Jul 10 20:00 CEST (18:00 UTC)
+    assert MovieNightCog._closes_for(utc(2026, 7, 11, 16, 0), utc(2026, 7, 5, 11, 0)) == utc(2026, 7, 10, 18, 0)
+
+    # If Friday 20:00 CET already passed, fall back to showtime
+    show = utc(2026, 12, 19, 17, 0)
+    assert MovieNightCog._closes_for(show, utc(2026, 12, 18, 20, 0)) == show
 
 
 def test_parse_iso_utc():

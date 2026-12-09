@@ -60,6 +60,13 @@ CONFIG_MOVIE_TIMEZONE = "movie_night_timezone"  # IANA zone the weekly day/time 
 CONFIG_MOVIE_OPEN_AFTER = "movie_night_open_after"  # optional UTC ISO gate before auto-opening next round
 DEFAULT_TIMEZONE = "America/New_York"  # the club's clock (EST/EDT)
 DEFAULT_SHOW_TIME = "12:00"  # club-local; the weekly default time when none is configured
+VOTE_TIMEZONE = ZoneInfo("Europe/Berlin")  # CET/CEST for weekly vote open & close
+VOTE_OPEN_WEEKDAY = 6  # Sunday
+VOTE_OPEN_HOUR = 13
+VOTE_OPEN_MINUTE = 0
+VOTE_CLOSE_WEEKDAY = 4  # Friday
+VOTE_CLOSE_HOUR = 20
+VOTE_CLOSE_MINUTE = 0
 AUTO_RESET_AFTER = timedelta(hours=2)  # hands-off mode: wait this long past showtime before the next round
 NOTIFY_GRACE = timedelta(minutes=30)  # past this, a caught-up showtime is stale: skip the ping
 
@@ -245,23 +252,32 @@ class MovieNightCog(commands.Cog):
     def _rollover_at(self, scheduled_for: datetime) -> datetime:
         """Earliest UTC time a past round may roll over to the next week.
 
-        Rolls over at midnight club-local on the day after `scheduled_for` (so a
-        Saturday Kinoplex opens Sunday's vote at 00:00 local), or
-        `scheduled_for + AUTO_RESET_AFTER` if the showtime is late at night.
+        Rolls over on Sunday at 13:00 CET/CEST (strictly after `scheduled_for`),
+        or `scheduled_for + AUTO_RESET_AFTER` if later.
         """
         utc_show = scheduled_for.replace(tzinfo=timezone.utc) if scheduled_for.tzinfo is None else scheduled_for.astimezone(timezone.utc)
-        local_show = utc_show.astimezone(self.tz())
-        next_midnight = (local_show + timedelta(days=1)).replace(
-            hour=0, minute=0, second=0, microsecond=0
-        ).astimezone(timezone.utc)
-        return max(utc_show + AUTO_RESET_AFTER, next_midnight)
+        cet_show = utc_show.astimezone(VOTE_TIMEZONE)
+        days_to_sunday = (VOTE_OPEN_WEEKDAY - cet_show.weekday()) % 7
+        sunday_open = (cet_show + timedelta(days=days_to_sunday)).replace(
+            hour=VOTE_OPEN_HOUR, minute=VOTE_OPEN_MINUTE, second=0, microsecond=0
+        )
+        if sunday_open <= cet_show:
+            sunday_open += timedelta(days=7)
+        return max(utc_show + AUTO_RESET_AFTER, sunday_open.astimezone(timezone.utc))
 
     @staticmethod
     def _closes_for(showtime: datetime, now: datetime) -> datetime:
-        """Voting deadline: a day before the showtime, but never in the past. A showtime
-        under a day out closes at the showtime itself instead of a deadline that already
-        passed (which would make the next scheduler tick auto-pick instantly)."""
-        closes = showtime - timedelta(days=1)
+        """Voting deadline: Friday 20:00 CET/CEST before the showtime (falling back
+        to `showtime` if that deadline has already passed)."""
+        utc_show = showtime.replace(tzinfo=timezone.utc) if showtime.tzinfo is None else showtime.astimezone(timezone.utc)
+        cet_show = utc_show.astimezone(VOTE_TIMEZONE)
+        days_back = (cet_show.weekday() - VOTE_CLOSE_WEEKDAY) % 7
+        friday_close = (cet_show - timedelta(days=days_back)).replace(
+            hour=VOTE_CLOSE_HOUR, minute=VOTE_CLOSE_MINUTE, second=0, microsecond=0
+        )
+        if friday_close >= cet_show:
+            friday_close -= timedelta(days=7)
+        closes = friday_close.astimezone(timezone.utc)
         return closes if closes > now else showtime
 
     # ── Embeds ────────────────────────────────────────────────
