@@ -147,15 +147,19 @@ async def refresh_public_vote_message(bot, cycle_id: int) -> None:
         standings = await mn.tally(db, cycle_id)
     channel = bot.get_channel(cycle.channel_id)
     if channel is None:
-        return
+        try:
+            channel = await bot.fetch_channel(cycle.channel_id)
+        except discord.HTTPException as e:
+            logger.warning("Movie Night: could not resolve channel %s to refresh board: %s", cycle.channel_id, e)
+            return
     try:
         msg = await channel.fetch_message(cycle.message_id)
         view = MovieVoteView(cycle.id, build_vote_options([n for n, _ in standings]))
         embed = await build_vote_embed(bot, cycle, standings)
         await msg.edit(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
         bot.add_view(view, message_id=cycle.message_id)
-    except discord.HTTPException:
-        pass
+    except discord.HTTPException as e:
+        logger.warning("Movie Night: failed to refresh vote board message %s: %s", cycle.message_id, e)
 
 
 class MovieVoteSelect(ui.Select):

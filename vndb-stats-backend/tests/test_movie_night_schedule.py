@@ -12,7 +12,7 @@ Everything here is pure: no database, no Discord (a stand-in channel object is e
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from discord_bot.cogs.movie_night import MovieNightCog
+from discord_bot.cogs.movie_night import MovieNightCog, _parse_iso_utc
 
 SATURDAY = 5
 
@@ -96,3 +96,23 @@ def test_ping_mentions_handles_the_everyone_role():
     guild = SimpleNamespace(id=42)
     mentions = c._ping_mentions(SimpleNamespace(guild=guild))
     assert mentions.everyone is True and mentions.roles is False
+
+
+def test_rollover_at_opens_sunday_midnight_club_local():
+    # Saturday 12:00 EST (17:00 UTC) -> Sunday 00:00 EST (05:00 UTC)
+    c = cog()
+    assert c._rollover_at(utc(2026, 11, 7, 17, 0)) == utc(2026, 11, 8, 5, 0)
+
+    # Late-night Saturday 23:00 EST (Sun 04:00 UTC) -> respects AUTO_RESET_AFTER (+2h = Sun 06:00 UTC)
+    assert c._rollover_at(utc(2026, 11, 8, 4, 0)) == utc(2026, 11, 8, 6, 0)
+
+    # DST boundary: Saturday Oct 31 2026 12:00 EDT (16:00 UTC) -> Sunday Nov 1 00:00 EDT (04:00 UTC)
+    assert c._rollover_at(utc(2026, 10, 31, 16, 0)) == utc(2026, 11, 1, 4, 0)
+
+
+def test_parse_iso_utc():
+    assert _parse_iso_utc(None) is None
+    assert _parse_iso_utc("") is None
+    assert _parse_iso_utc("not-a-date") is None
+    assert _parse_iso_utc("2026-12-13T05:00:00Z") == utc(2026, 12, 13, 5, 0)
+    assert _parse_iso_utc("2026-12-13T05:00:00") == utc(2026, 12, 13, 5, 0)

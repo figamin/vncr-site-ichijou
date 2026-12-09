@@ -40,6 +40,7 @@ from discord_bot.views.base import BaseView
 from discord_bot.views.movie_night import MovieNightAdminView
 from discord_bot.views.movie_vote import (
     MovieVoteView,
+    _voting_closed_reason,
     build_vote_embed,
     build_vote_options,
     check_vote_role,
@@ -56,6 +57,7 @@ CONFIG_MOVIE_NOTIFY_ROLE = "movie_night_notify_role_id"  # optional role pinged 
 CONFIG_MOVIE_NOTIFIED_FOR = "movie_night_notified_showtime"  # showtime the ping already went out for
 CONFIG_MOVIE_VOTE_PINGED_FOR = "movie_night_vote_pinged_for"  # round the vote-open ping already went out for
 CONFIG_MOVIE_TIMEZONE = "movie_night_timezone"  # IANA zone the weekly day/time is read in
+CONFIG_MOVIE_OPEN_AFTER = "movie_night_open_after"  # optional UTC ISO gate before auto-opening next round
 DEFAULT_TIMEZONE = "America/New_York"  # the club's clock (EST/EDT)
 DEFAULT_SHOW_TIME = "12:00"  # club-local; the weekly default time when none is configured
 AUTO_RESET_AFTER = timedelta(hours=2)  # hands-off mode: wait this long past showtime before the next round
@@ -78,6 +80,24 @@ def valid_timezone(name: str | None) -> str | None:
     return name
 
 
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    """Parse an ISO-8601 timestamp into a UTC-aware datetime, or None."""
+    if not raw:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 class MovieNightCog(commands.Cog):
     """Movie Night pool, voting rounds, and admin dashboard."""
 
@@ -92,6 +112,7 @@ class MovieNightCog(commands.Cog):
         self._timezone = DEFAULT_TIMEZONE  # club clock: the weekly day/time is read in it
         self._notified_showtime = ""  # showtime (ISO) the ping already went out for
         self._vote_pinged_for = ""  # round the "voting is open" ping already went out for
+        self._open_after: datetime | None = None
 
     async def cog_load(self) -> None:
         await self._load_config()
@@ -114,6 +135,7 @@ class MovieNightCog(commands.Cog):
             CONFIG_MOVIE_NOTIFIED_FOR,
             CONFIG_MOVIE_VOTE_PINGED_FOR,
             CONFIG_MOVIE_TIMEZONE,
+            CONFIG_MOVIE_OPEN_AFTER,
         ]
         try:
             async with async_session_maker() as db:
@@ -133,6 +155,7 @@ class MovieNightCog(commands.Cog):
         self._notified_showtime = cfg.get(CONFIG_MOVIE_NOTIFIED_FOR) or ""
         self._vote_pinged_for = cfg.get(CONFIG_MOVIE_VOTE_PINGED_FOR) or ""
         self._timezone = valid_timezone(cfg.get(CONFIG_MOVIE_TIMEZONE)) or DEFAULT_TIMEZONE
+        self._open_after = _parse_iso_utc(cfg.get(CONFIG_MOVIE_OPEN_AFTER))
 
     async def _save_config(self, key: str, value: str) -> None:
         async with async_session_maker() as db:
@@ -219,6 +242,20 @@ class MovieNightCog(commands.Cog):
             cand = (local + timedelta(days=7)).astimezone(timezone.utc)
         return cand
 
+    def _rollover_at(self, scheduled_for: datetime) -> datetime:
+        """Earliest UTC time a past round may roll over to the next week.
+
+        Rolls over at midnight club-local on the day after `scheduled_for` (so a
+        Saturday Kinoplex opens Sunday's vote at 00:00 local), or
+        `scheduled_for + AUTO_RESET_AFTER` if the showtime is late at night.
+        """
+        utc_show = scheduled_for.replace(tzinfo=timezone.utc) if scheduled_for.tzinfo is None else scheduled_for.astimezone(timezone.utc)
+        local_show = utc_show.astimezone(self.tz())
+        next_midnight = (local_show + timedelta(days=1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        ).astimezone(timezone.utc)
+        return max(utc_show + AUTO_RESET_AFTER, next_midnight)
+
     @staticmethod
     def _closes_for(showtime: datetime, now: datetime) -> datetime:
         """Voting deadline: a day before the showtime, but never in the past. A showtime
@@ -246,6 +283,12 @@ class MovieNightCog(commands.Cog):
                 embed.add_field(name="Voting closes", value=f"<t:{int(cycle.closes_at.timestamp())}:R>", inline=True)
             if not (cycle and cycle.scheduled_for):
                 embed.add_field(name="Showtime", value="*not set - use Set showtime*", inline=True)
+        if self._open_after and self._open_after > datetime.now(timezone.utc):
+            embed.add_field(
+                name="Next round opens",
+                value=f"<t:{int(self._open_after.timestamp())}:F>",
+                inline=True,
+            )
         pick = next((n for n, _ in standings if cycle and n.id == cycle.winner_nomination_id), None)
         if pick:
             embed.add_field(name="🏆 This week's pick", value=pick.title, inline=False)
@@ -379,7 +422,7 @@ class MovieNightCog(commands.Cog):
         """Turn the previous vote board into a pointer at the new one, clearing its
         embed + buttons so only one live board remains. Best-effort: a deleted or
         uneditable old message is fine (the new board is what matters)."""
-        channel = self.bot.get_channel(channel_id) if channel_id else None
+        channel = await self._resolve_channel(channel_id)
         if channel is None:
             return
         try:
@@ -409,7 +452,7 @@ class MovieNightCog(commands.Cog):
         refreshes; it doesn't pick the channel."""
         if not cycle.channel_id:
             return
-        channel = self.bot.get_channel(cycle.channel_id)
+        channel = await self._resolve_channel(cycle.channel_id)
         if channel is None:
             return  # can't resolve right now -> don't churn the board
         if cycle.message_id:
@@ -537,10 +580,11 @@ class MovieNightCog(commands.Cog):
         now = datetime.now(timezone.utc)
         nxt = self._next_default_showtime(now)
         next_closes = self._closes_for(nxt, now) if nxt else None
+        if self._open_after is not None:
+            await self._save_config(CONFIG_MOVIE_OPEN_AFTER, "")
+            self._open_after = None
         async with async_session_maker() as db:
-            cycle = await mn.get_active_cycle(db)
-            if not cycle:
-                return False
+            cycle = await mn.ensure_active_cycle(db)
             await mn.start_new_vote(db, cycle.id, next_scheduled=nxt, next_closes=next_closes)
         if self._channel_id:
             await self.post_board(self._channel_id)  # fresh board for the new round
@@ -592,7 +636,7 @@ class MovieNightCog(commands.Cog):
 
         if winner is None:
             return None
-        channel = self.bot.get_channel(cycle.channel_id) if cycle.channel_id else None
+        channel = await self._resolve_channel(self._channel_id or cycle.channel_id)
         if channel is None:
             return winner
 
@@ -632,8 +676,8 @@ class MovieNightCog(commands.Cog):
                 await channel.send(embed=embed, view=view)
             else:
                 await channel.send(embed=embed, view=view)
-        except discord.HTTPException:
-            pass
+        except discord.HTTPException as e:
+            logger.warning("Movie Night: pick announcement failed: %s", e)
         return winner
 
     # ── Scheduler: keep the weekly showtime set + auto-pick at the deadline ───
@@ -685,11 +729,20 @@ class MovieNightCog(commands.Cog):
         The picked film and its /events entry stay as history. Paused cycles skipped."""
         await self._load_config()
         now = datetime.now(timezone.utc)
+        auto = bool(self._channel_id and self._next_default_showtime(now))  # needs a channel + schedule
+
+        if auto and self._open_after is not None:
+            if now < self._open_after:
+                return
+            await self._save_config(CONFIG_MOVIE_OPEN_AFTER, "")
+            self._open_after = None
+            await self.start_new_vote()
+            return
+
         async with async_session_maker() as db:
-            cycle = await mn.get_active_cycle(db)
+            cycle = await mn.ensure_active_cycle(db) if auto else await mn.get_active_cycle(db)
         if not cycle or cycle.phase != "voting":
             return
-        auto = bool(self._channel_id and self._next_default_showtime(now))  # needs a channel + schedule
 
         # Keep the next showtime populated from the weekly default.
         if not cycle.scheduled_for and self._next_default_showtime(now):
@@ -713,15 +766,13 @@ class MovieNightCog(commands.Cog):
                 async with async_session_maker() as db:
                     cycle = await mn.get_active_cycle(db)
 
-        # Auto-cycle: once the showtime has passed (+ grace), roll to the next round.
-        # A round deliberately disarmed (reopened with no pick: closes_at + winner both
-        # cleared) is skipped so it isn't silently wiped before the admin re-decides.
+        # Auto-cycle: once the showtime has passed (and midnight club-local / grace has arrived),
+        # roll to the next round.
         if (
             auto
             and cycle
             and cycle.scheduled_for
-            and (cycle.closes_at or cycle.winner_nomination_id)
-            and now >= cycle.scheduled_for + AUTO_RESET_AFTER
+            and now >= self._rollover_at(cycle.scheduled_for)
         ):
             async with async_session_maker() as db:
                 pool_n = await mn.count_nominations(db, cycle.id)
@@ -849,6 +900,12 @@ class MovieNightCog(commands.Cog):
                 gate, ephemeral=True, allowed_mentions=discord.AllowedMentions.none()
             )
             return
+        async with async_session_maker() as db:
+            cycle = await mn.ensure_active_cycle(db)
+        reason = _voting_closed_reason(cycle)
+        if reason:
+            await interaction.followup.send(reason, ephemeral=True)
+            return
         if not tmdb.is_configured():
             await interaction.followup.send(
                 "Film search isn't set up yet. An admin needs to add a TMDB API key.", ephemeral=True
@@ -861,8 +918,6 @@ class MovieNightCog(commands.Cog):
         if not results:
             await interaction.followup.send(f"No films found for **{query}**.", ephemeral=True)
             return
-        async with async_session_maker() as db:
-            cycle = await mn.ensure_active_cycle(db)
         view = NominatePickView(interaction.user.id, self, cycle.id, results)
         await interaction.followup.send("Select the film to add to the pool:", view=view, ephemeral=True)
 
@@ -982,6 +1037,11 @@ class NominatePickSelect(discord.ui.Select):
         view: NominatePickView = self.view
         film = view.results[int(self.values[0])]
         async with async_session_maker() as db:
+            cycle = await mn.get_cycle(db, view.cycle_id)
+            reason = _voting_closed_reason(cycle)
+            if reason:
+                await interaction.response.edit_message(content=reason, view=None)
+                return
             nom, status = await mn.add_nomination(db, view.cycle_id, film, interaction.user.id)
             locked_title = nom.title if status == "locked" and nom else None
 

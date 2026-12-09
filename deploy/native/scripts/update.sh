@@ -24,6 +24,9 @@ systemctl daemon-reload
 
 sudo systemctl restart vnclub-api.service
 sudo systemctl restart vnclub-web.service
+if sudo systemctl is-active --quiet vnclub-bot.service; then
+  sudo systemctl restart vnclub-bot.service
+fi
 sudo systemctl enable --now vnclub-group-reads.timer
 sudo systemctl start vnclub-group-reads.service || true
 
