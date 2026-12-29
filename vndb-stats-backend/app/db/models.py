@@ -981,6 +981,8 @@ class MovieNightCycle(Base):
     channel_id = Column(BigInteger)
     message_id = Column(BigInteger)  # vote message
     nominate_message_id = Column(BigInteger)
+    fluxer_channel_id = Column(BigInteger)
+    fluxer_message_id = Column(BigInteger)  # Fluxer standing vote board message
     scheduled_for = Column(DateTime(timezone=True))  # showtime
     voting_opens_at = Column(DateTime(timezone=True))
     closes_at = Column(DateTime(timezone=True))
@@ -1004,6 +1006,7 @@ class MovieNomination(Base):
     poster_url = Column(String(500))
     overview = Column(Text)
     nominated_by = Column(BigInteger, nullable=False)
+    nominated_by_platform = Column(String(16), nullable=False, server_default="discord")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -1013,11 +1016,12 @@ class MovieNomination(Base):
 
 
 class MovieVote(Base):
-    """One vote per user per cycle (composite primary key; revote = upsert)."""
+    """One vote per user per platform per cycle (composite primary key; revote = upsert)."""
 
     __tablename__ = "movie_votes"
 
     cycle_id = Column(Integer, ForeignKey("movie_night_cycles.id", ondelete="CASCADE"), primary_key=True)
+    platform = Column(String(16), nullable=False, server_default="discord", primary_key=True)
     user_id = Column(BigInteger, primary_key=True)
     nomination_id = Column(Integer, ForeignKey("movie_nominations.id", ondelete="CASCADE"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -1033,6 +1037,8 @@ class RoudokuCycle(Base):
     phase = Column(String(20), nullable=False, server_default="voting")  # voting/paused
     channel_id = Column(BigInteger)
     message_id = Column(BigInteger)  # vote message
+    fluxer_channel_id = Column(BigInteger)
+    fluxer_message_id = Column(BigInteger)  # Fluxer standing vote board message
     scheduled_for = Column(DateTime(timezone=True))  # session start
     closes_at = Column(DateTime(timezone=True))
     winner_nomination_id = Column(Integer)  # no FK: cycle row predates nominations
@@ -1071,6 +1077,7 @@ class RoudokuNomination(Base):
     # Per-nomination so the weekly pool wipe resets it without extra logic.
     cover_mode = Column(String(10), nullable=False, server_default="auto")  # auto/shown/blurred/hidden
     nominated_by = Column(BigInteger, nullable=False)
+    nominated_by_platform = Column(String(16), nullable=False, server_default="discord")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -1080,11 +1087,12 @@ class RoudokuNomination(Base):
 
 
 class RoudokuVote(Base):
-    """One vote per user per cycle (composite primary key; revote = upsert)."""
+    """One vote per user per platform per cycle (composite primary key; revote = upsert)."""
 
     __tablename__ = "roudoku_votes"
 
     cycle_id = Column(Integer, ForeignKey("roudoku_cycles.id", ondelete="CASCADE"), primary_key=True)
+    platform = Column(String(16), nullable=False, server_default="discord", primary_key=True)
     user_id = Column(BigInteger, primary_key=True)
     nomination_id = Column(Integer, ForeignKey("roudoku_nominations.id", ondelete="CASCADE"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -53,6 +53,9 @@ pydantic-settings>=2.7.0
 # Discord Bot
 discord.py>=2.3.0
 
+# Fluxer Bot
+fluxer.py>=0.4.2
+
 # Image rendering
 Pillow>=11.0.0
 

@@ -34,7 +34,8 @@ logger = logging.getLogger(__name__)
 
 MAX_POOL = 25  # Discord select hard cap
 VNDB_URL = "https://vndb.org/{vndb_id}"
-CONFIG_VOTE_ROLE = "roudoku_vote_role_id"  # optional role gate on voting
+CONFIG_VOTE_ROLE = "roudoku_vote_role_id"  # optional role gate on voting (Discord)
+CONFIG_FLUXER_VOTE_ROLE = "fluxer_roudoku_vote_role_id"  # optional role gate on voting (Fluxer)
 CONFIG_MAX_LENGTH = "roudoku_max_length_minutes"
 DEFAULT_MAX_LENGTH_MIN = length_utils.VERY_SHORT_MAX_MINUTES  # 120 = VNDB "Very Short"
 DESCRIPTION_LIMIT = 1000
@@ -52,13 +53,14 @@ async def _config(db: AsyncSession, key: str) -> str | None:
     return row.value if row else None
 
 
-async def get_vote_role_id(db: AsyncSession) -> int | None:
+async def get_vote_role_id(db: AsyncSession, *, platform: str = "discord") -> int | None:
     """The role required to vote, or None if voting is open to everyone."""
-    value = await _config(db, CONFIG_VOTE_ROLE)
+    key = CONFIG_FLUXER_VOTE_ROLE if platform == "fluxer" else CONFIG_VOTE_ROLE
+    value = await _config(db, key)
     try:
         return int(value) if value else None
     except (TypeError, ValueError):
-        logger.warning("%s holds a non-numeric value; ignoring the role gate", CONFIG_VOTE_ROLE)
+        logger.warning("%s holds a non-numeric value; ignoring the role gate", key)
         return None
 
 
@@ -356,7 +358,9 @@ async def get_nomination(db: AsyncSession, nomination_id: int) -> RoudokuNominat
     return await db.get(RoudokuNomination, nomination_id)
 
 
-def _build_nomination(cycle_id: int, vn: dict, user_id: int) -> RoudokuNomination:
+def _build_nomination(
+    cycle_id: int, vn: dict, user_id: int, *, platform: str = "discord"
+) -> RoudokuNomination:
     return RoudokuNomination(
         cycle_id=cycle_id,
         vndb_id=vn["vndb_id"],
@@ -370,11 +374,18 @@ def _build_nomination(cycle_id: int, vn: dict, user_id: int) -> RoudokuNominatio
         length_minutes=vn.get("length_minutes"),
         description=vn.get("description"),
         nominated_by=user_id,
+        nominated_by_platform=platform,
     )
 
 
 async def add_nomination(
-    db: AsyncSession, cycle_id: int, vn: dict, user_id: int, *, enforce_length: bool = True
+    db: AsyncSession,
+    cycle_id: int,
+    vn: dict,
+    user_id: int,
+    *,
+    enforce_length: bool = True,
+    platform: str = "discord",
 ) -> tuple[RoudokuNomination | None, str]:
     """Add a VN to the pool, one nomination per user (mirrors hikaru). Returns
     (nomination, status):
@@ -407,7 +418,10 @@ async def add_nomination(
             select(RoudokuNomination).where(
                 RoudokuNomination.cycle_id == cycle_id,
                 RoudokuNomination.vndb_id == vn["vndb_id"],
-                RoudokuNomination.nominated_by != user_id,
+                or_(
+                    RoudokuNomination.nominated_by != user_id,
+                    RoudokuNomination.nominated_by_platform != platform,
+                ),
             )
         )
     ).scalar_one_or_none()
@@ -420,6 +434,7 @@ async def add_nomination(
                 select(RoudokuNomination).where(
                     RoudokuNomination.cycle_id == cycle_id,
                     RoudokuNomination.nominated_by == user_id,
+                    RoudokuNomination.nominated_by_platform == platform,
                 )
             )
         )
@@ -438,7 +453,10 @@ async def add_nomination(
             await db.execute(
                 select(func.count(RoudokuVote.user_id)).where(
                     RoudokuVote.nomination_id.in_([n.id for n in mine]),
-                    RoudokuVote.user_id != user_id,
+                    or_(
+                        RoudokuVote.user_id != user_id,
+                        RoudokuVote.platform != platform,
+                    ),
                 )
             )
         ).scalar_one()
@@ -459,7 +477,7 @@ async def add_nomination(
         # Flush the deletes before inserting so re-picking a VN the user already
         # held doesn't collide on unique (cycle_id, vndb_id).
         await db.flush()
-        nom = _build_nomination(cycle_id, vn, user_id)
+        nom = _build_nomination(cycle_id, vn, user_id, platform=platform)
         db.add(nom)
         await db.commit()
         await db.refresh(nom)
@@ -575,36 +593,69 @@ async def set_schedule(
     return cycle
 
 
-async def set_vote_message(db: AsyncSession, cycle_id: int, message_id: int) -> None:
+async def set_vote_message(
+    db: AsyncSession,
+    cycle_id: int,
+    message_id: int,
+    *,
+    platform: str = "discord",
+    channel_id: int | None = None,
+) -> None:
     cycle = await db.get(RoudokuCycle, cycle_id)
     if cycle:
-        cycle.message_id = message_id
+        if platform == "fluxer":
+            cycle.fluxer_message_id = message_id
+            if channel_id is not None:
+                cycle.fluxer_channel_id = channel_id
+        else:
+            cycle.message_id = message_id
+            if channel_id is not None:
+                cycle.channel_id = channel_id
         await db.commit()
 
 
-async def cast_vote(db: AsyncSession, cycle_id: int, user_id: int, nomination_id: int) -> None:
-    existing = await db.get(RoudokuVote, {"cycle_id": cycle_id, "user_id": user_id})
+async def cast_vote(
+    db: AsyncSession,
+    cycle_id: int,
+    user_id: int,
+    nomination_id: int,
+    *,
+    platform: str = "discord",
+) -> None:
+    pk = {"cycle_id": cycle_id, "platform": platform, "user_id": user_id}
+    existing = await db.get(RoudokuVote, pk)
     if existing:
         existing.nomination_id = nomination_id
     else:
-        db.add(RoudokuVote(cycle_id=cycle_id, user_id=user_id, nomination_id=nomination_id))
+        db.add(
+            RoudokuVote(
+                cycle_id=cycle_id,
+                platform=platform,
+                user_id=user_id,
+                nomination_id=nomination_id,
+            )
+        )
     try:
         await db.commit()
     except IntegrityError:
         # Same user voting twice at once: the row now exists, so switch to updating it.
         await db.rollback()
-        existing = await db.get(RoudokuVote, {"cycle_id": cycle_id, "user_id": user_id})
+        existing = await db.get(RoudokuVote, pk)
         if existing:
             existing.nomination_id = nomination_id
             await db.commit()
 
 
-async def get_user_vote(db: AsyncSession, cycle_id: int, user_id: int) -> RoudokuVote | None:
-    return await db.get(RoudokuVote, {"cycle_id": cycle_id, "user_id": user_id})
+async def get_user_vote(
+    db: AsyncSession, cycle_id: int, user_id: int, *, platform: str = "discord"
+) -> RoudokuVote | None:
+    return await db.get(RoudokuVote, {"cycle_id": cycle_id, "platform": platform, "user_id": user_id})
 
 
-async def remove_user_vote(db: AsyncSession, cycle_id: int, user_id: int) -> bool:
-    vote = await db.get(RoudokuVote, {"cycle_id": cycle_id, "user_id": user_id})
+async def remove_user_vote(
+    db: AsyncSession, cycle_id: int, user_id: int, *, platform: str = "discord"
+) -> bool:
+    vote = await db.get(RoudokuVote, {"cycle_id": cycle_id, "platform": platform, "user_id": user_id})
     if not vote:
         return False
     await db.delete(vote)
@@ -621,6 +672,17 @@ async def voters_for_nomination(
         .order_by(RoudokuVote.created_at.desc())
     )
     return [(uid, ts) for uid, ts in res.all()]
+
+
+async def voters_for_nomination_with_platform(
+    db: AsyncSession, cycle_id: int, nomination_id: int
+) -> list[tuple[int, datetime, str]]:
+    res = await db.execute(
+        select(RoudokuVote.user_id, RoudokuVote.created_at, RoudokuVote.platform)
+        .where(RoudokuVote.cycle_id == cycle_id, RoudokuVote.nomination_id == nomination_id)
+        .order_by(RoudokuVote.created_at.desc())
+    )
+    return [(uid, ts, platform or "discord") for uid, ts, platform in res.all()]
 
 
 async def list_votes(db: AsyncSession, cycle_id: int) -> list[tuple[int, int, str, datetime]]:
@@ -645,6 +707,29 @@ async def list_votes(db: AsyncSession, cycle_id: int) -> list[tuple[int, int, st
         .order_by(RoudokuVote.created_at.desc())
     )
     return [(uid, nid, title, ts) for uid, nid, title, ts in res.all()]
+
+
+async def list_votes_with_platform(
+    db: AsyncSession, cycle_id: int
+) -> list[tuple[int, str, int, str, datetime]]:
+    """Every cast vote as (user_id, platform, nomination_id, vn_title, cast_at), newest first."""
+    res = await db.execute(
+        select(
+            RoudokuVote.user_id,
+            RoudokuVote.platform,
+            RoudokuVote.nomination_id,
+            func.coalesce(
+                func.nullif(RoudokuNomination.title_jp, ""),
+                func.nullif(RoudokuNomination.title, ""),
+                RoudokuNomination.title_romaji,
+            ),
+            RoudokuVote.created_at,
+        )
+        .join(RoudokuNomination, RoudokuNomination.id == RoudokuVote.nomination_id)
+        .where(RoudokuVote.cycle_id == cycle_id)
+        .order_by(RoudokuVote.created_at.desc())
+    )
+    return [(uid, platform or "discord", nid, title, ts) for uid, platform, nid, title, ts in res.all()]
 
 
 async def tally(db: AsyncSession, cycle_id: int) -> list[tuple[RoudokuNomination, int]]:
@@ -780,6 +865,7 @@ async def start_new_vote(
     cycle.scheduled_for = next_scheduled
     cycle.closes_at = next_closes
     cycle.phase = "voting"
+    cycle.fluxer_message_id = None
     await db.commit()
     if drop_event:
         await events_service.invalidate_events_cache()

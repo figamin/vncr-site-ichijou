@@ -24,8 +24,13 @@ _LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXY"  # Discord select caps at 25
 _PARTICIPANTS_PAGE = 10
 
 
-async def _tag(bot: discord.Client, user_id: int) -> str:
-    """Resolve a user_id to a plain @username (no ping), best-effort."""
+async def _tag(bot: discord.Client, user_id: int, platform: str = "discord") -> str:
+    """Resolve a platform-scoped user_id to a plain @username (no ping), best-effort."""
+    bridge = getattr(bot, "bridge", None)
+    if bridge is not None:
+        return await bridge.resolve_user_tag(user_id, platform)
+    if platform != "discord":
+        return f"{platform}-user"
     user = bot.get_user(user_id)
     if user is not None:
         return user.name
@@ -77,10 +82,11 @@ async def build_vote_embed(bot, cycle: MovieNightCycle, standings: list[tuple[Mo
     noms_by_creation = sorted((n for n, _ in standings), key=lambda n: n.id)
     letter_of = {n.id: _LETTERS[i] for i, n in enumerate(noms_by_creation) if i < len(_LETTERS)}
 
-    tags: dict[int, str] = {}
+    tags: dict[tuple[str, int], str] = {}
     for n in noms_by_creation:
-        if n.nominated_by and n.nominated_by not in tags:
-            tags[n.nominated_by] = await _tag(bot, n.nominated_by)
+        n_platform = getattr(n, "nominated_by_platform", "discord") or "discord"
+        if n.nominated_by and (n_platform, n.nominated_by) not in tags:
+            tags[(n_platform, n.nominated_by)] = await _tag(bot, n.nominated_by, n_platform)
 
     meta = []
     if cycle.scheduled_for:
@@ -96,7 +102,8 @@ async def build_vote_embed(bot, cycle: MovieNightCycle, standings: list[tuple[Mo
         letter = _LETTERS[i] if i < len(_LETTERS) else "?"
         year = f" ({n.release_year})" if n.release_year else ""
         url = TMDB_MOVIE_URL.format(tmdb_id=n.tmdb_id)
-        tag = tags.get(n.nominated_by, "unknown-user")
+        n_platform = getattr(n, "nominated_by_platform", "discord") or "discord"
+        tag = tags.get((n_platform, n.nominated_by), "unknown-user")
         crown = " 👑" if n.id == pick_id else ""
         choices.append(f"`{letter}` · [{n.title}{year}]({url}) · @{tag}{crown}")
 
@@ -138,28 +145,39 @@ async def build_vote_embed(bot, cycle: MovieNightCycle, standings: list[tuple[Mo
     return embed
 
 
-async def refresh_public_vote_message(bot, cycle_id: int) -> None:
+async def refresh_public_vote_message(bot, cycle_id: int, *, sync_other: bool = True) -> None:
     """Re-render the public vote message in place (embed + view)."""
     async with async_session_maker() as db:
         cycle = await mn.get_cycle(db, cycle_id)
-        if not cycle or not cycle.message_id or not cycle.channel_id:
+        if not cycle:
             return
         standings = await mn.tally(db, cycle_id)
-    channel = bot.get_channel(cycle.channel_id)
-    if channel is None:
-        try:
-            channel = await bot.fetch_channel(cycle.channel_id)
-        except discord.HTTPException as e:
-            logger.warning("Movie Night: could not resolve channel %s to refresh board: %s", cycle.channel_id, e)
-            return
-    try:
-        msg = await channel.fetch_message(cycle.message_id)
-        view = MovieVoteView(cycle.id, build_vote_options([n for n, _ in standings]))
-        embed = await build_vote_embed(bot, cycle, standings)
-        await msg.edit(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
-        bot.add_view(view, message_id=cycle.message_id)
-    except discord.HTTPException as e:
-        logger.warning("Movie Night: failed to refresh vote board message %s: %s", cycle.message_id, e)
+    if cycle.message_id and cycle.channel_id:
+        channel = bot.get_channel(cycle.channel_id)
+        if channel is None:
+            try:
+                channel = await bot.fetch_channel(cycle.channel_id)
+            except discord.HTTPException as e:
+                logger.warning("Movie Night: could not resolve channel %s to refresh board: %s", cycle.channel_id, e)
+                channel = None
+        if channel is not None:
+            try:
+                msg = await channel.fetch_message(cycle.message_id)
+                view = MovieVoteView(cycle.id, build_vote_options([n for n, _ in standings]))
+                embed = await build_vote_embed(bot, cycle, standings)
+                await msg.edit(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+                bot.add_view(view, message_id=cycle.message_id)
+            except discord.HTTPException as e:
+                logger.warning("Movie Night: failed to refresh vote board message %s: %s", cycle.message_id, e)
+    if sync_other:
+        bridge = getattr(bot, "bridge", None)
+        if bridge is not None and bridge.fluxer_bot is not None:
+            cog = bridge.fluxer_bot.get_cog("FluxerMovieNightCog")
+            if cog is not None:
+                try:
+                    await cog.refresh_vote_board(cycle_id)
+                except Exception as e:
+                    logger.warning("Movie Night: failed to sync Fluxer vote board: %s", e)
 
 
 class MovieVoteSelect(ui.Select):
@@ -312,7 +330,7 @@ class ParticipantsView(ui.View):
 
     async def render(self) -> discord.Embed:
         async with async_session_maker() as db:
-            voters = await mn.voters_for_nomination(db, self.cycle_id, self.selected)
+            voters = await mn.voters_for_nomination_with_platform(db, self.cycle_id, self.selected)
             nom = await mn.get_nomination(db, self.selected)
         letter = self.letter_of.get(self.selected, "?")
         pages = max(1, (len(voters) + _PARTICIPANTS_PAGE - 1) // _PARTICIPANTS_PAGE)
@@ -320,10 +338,13 @@ class ParticipantsView(ui.View):
         start = self.page * _PARTICIPANTS_PAGE
         slice_ = voters[start:start + _PARTICIPANTS_PAGE]
         lines = []
-        for uid, ts in slice_:
-            tag = await _tag(self.bot, uid)
+        for uid, ts, platform in slice_:
+            tag = await _tag(self.bot, uid, platform)
             when = f" · <t:{int(ts.timestamp())}:R>" if ts else ""
-            lines.append(f"• @{tag} (<@{uid}>){when}")
+            if platform == "discord":
+                lines.append(f"• @{tag} (<@{uid}>){when}")
+            else:
+                lines.append(f"• @{tag} *({platform})*{when}")
         embed = discord.Embed(
             title=f"👥 Participants · {letter} {nom.title if nom else ''}",
             description=f"**{len(voters)} voter(s)**\n" + ("\n".join(lines) or "_No votes yet._"),

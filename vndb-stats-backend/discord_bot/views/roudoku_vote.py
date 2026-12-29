@@ -76,8 +76,13 @@ def safe_link_label(vn, limit: int = 80) -> str:
     return text.translate(_LABEL_SAFE)
 
 
-async def _tag(bot: discord.Client, user_id: int) -> str:
-    """Resolve a user_id to a plain @username (no ping), best-effort."""
+async def _tag(bot: discord.Client, user_id: int, platform: str = "discord") -> str:
+    """Resolve a platform-scoped user_id to a plain @username (no ping), best-effort."""
+    bridge = getattr(bot, "bridge", None)
+    if bridge is not None:
+        return await bridge.resolve_user_tag(user_id, platform)
+    if platform != "discord":
+        return f"{platform}-user"
     user = bot.get_user(user_id)
     if user is not None:
         return user.name
@@ -136,10 +141,11 @@ async def build_vote_embed(
     noms_by_creation = sorted((n for n, _ in standings), key=lambda n: n.id)
     letter_of = {n.id: _LETTERS[i] for i, n in enumerate(noms_by_creation) if i < len(_LETTERS)}
 
-    tags: dict[int, str] = {}
+    tags: dict[tuple[str, int], str] = {}
     for n in noms_by_creation:
-        if n.nominated_by and n.nominated_by not in tags:
-            tags[n.nominated_by] = await _tag(bot, n.nominated_by)
+        n_platform = getattr(n, "nominated_by_platform", "discord") or "discord"
+        if n.nominated_by and (n_platform, n.nominated_by) not in tags:
+            tags[(n_platform, n.nominated_by)] = await _tag(bot, n.nominated_by, n_platform)
 
     meta = []
     if cycle.scheduled_for:
@@ -154,7 +160,8 @@ async def build_vote_embed(
     for i, n in enumerate(noms_by_creation):
         letter = _LETTERS[i] if i < len(_LETTERS) else "?"
         title = safe_link_label(n)
-        tag = tags.get(n.nominated_by, "unknown-user")
+        n_platform = getattr(n, "nominated_by_platform", "discord") or "discord"
+        tag = tags.get((n_platform, n.nominated_by), "unknown-user")
         crown = " 👑" if n.id == pick_id else ""
         choices.append(
             f"`{letter}` · [{title}]({vn_url(n.vndb_id)}) · @{tag} · {_length_label(n)}{crown}"
@@ -201,24 +208,33 @@ async def build_vote_embed(
     )
 
 
-async def refresh_public_vote_message(bot, cycle_id: int) -> None:
+async def refresh_public_vote_message(bot, cycle_id: int, *, sync_other: bool = True) -> None:
     """Re-render the public vote message in place (embed + view)."""
     async with async_session_maker() as db:
         cycle = await rd.get_cycle(db, cycle_id)
-        if not cycle or not cycle.message_id or not cycle.channel_id:
+        if not cycle:
             return
         standings = await rd.tally(db, cycle_id)
-    channel = bot.get_channel(cycle.channel_id)
-    if channel is None:
-        return
-    try:
-        msg = await channel.fetch_message(cycle.message_id)
-        view = RoudokuVoteView(cycle.id, build_vote_options([n for n, _ in standings]))
-        embed = await build_vote_embed(bot, cycle, standings)
-        await msg.edit(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
-        bot.add_view(view, message_id=cycle.message_id)
-    except discord.HTTPException:
-        pass
+    if cycle.message_id and cycle.channel_id:
+        channel = bot.get_channel(cycle.channel_id)
+        if channel is not None:
+            try:
+                msg = await channel.fetch_message(cycle.message_id)
+                view = RoudokuVoteView(cycle.id, build_vote_options([n for n, _ in standings]))
+                embed = await build_vote_embed(bot, cycle, standings)
+                await msg.edit(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+                bot.add_view(view, message_id=cycle.message_id)
+            except discord.HTTPException:
+                pass
+    if sync_other:
+        bridge = getattr(bot, "bridge", None)
+        if bridge is not None and bridge.fluxer_bot is not None:
+            cog = bridge.fluxer_bot.get_cog("FluxerRoudokuCog")
+            if cog is not None:
+                try:
+                    await cog.refresh_vote_board(cycle_id)
+                except Exception as e:
+                    logger.warning("Roudoku: failed to sync Fluxer vote board: %s", e)
 
 
 class RoudokuVoteSelect(ui.Select):
@@ -387,7 +403,7 @@ class ParticipantsView(ui.View):
 
     async def render(self) -> discord.Embed:
         async with async_session_maker() as db:
-            voters = await rd.voters_for_nomination(db, self.cycle_id, self.selected)
+            voters = await rd.voters_for_nomination_with_platform(db, self.cycle_id, self.selected)
             nom = await rd.get_nomination(db, self.selected)
         letter = self.letter_of.get(self.selected, "?")
         pages = max(1, (len(voters) + _PARTICIPANTS_PAGE - 1) // _PARTICIPANTS_PAGE)
@@ -395,10 +411,13 @@ class ParticipantsView(ui.View):
         start = self.page * _PARTICIPANTS_PAGE
         slice_ = voters[start:start + _PARTICIPANTS_PAGE]
         lines = []
-        for uid, ts in slice_:
-            tag = await _tag(self.bot, uid)
+        for uid, ts, platform in slice_:
+            tag = await _tag(self.bot, uid, platform)
             when = f" · <t:{int(ts.timestamp())}:R>" if ts else ""
-            lines.append(f"• @{tag} (<@{uid}>){when}")
+            if platform == "discord":
+                lines.append(f"• @{tag} (<@{uid}>){when}")
+            else:
+                lines.append(f"• @{tag} *({platform})*{when}")
         embed = discord.Embed(
             title=f"👥 Participants · {letter} {rd.display_title(nom) if nom else ''}",
             description=f"**{len(voters)} voter(s)**\n" + ("\n".join(lines) or "_No votes yet._"),

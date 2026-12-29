@@ -651,33 +651,17 @@ class RoudokuCog(commands.Cog):
             await refresh_public_vote_message(self.bot, cycle.id)
         return ok
 
-    async def _do_pick(
-        self, cycle_id: int, *, winner_nomination_id: int | None = None
-    ) -> "rd.RoudokuPick | None":
-        """Flag the pick (vote leader, or a hand-picked VN), refresh the board so the
-        pick shows, and announce it. The pool + votes are untouched."""
+    async def announce_winner(self, winner: "rd.RoudokuPick") -> None:
+        """Send the winner announcement embed/banner to Discord's Weekly Roudoku channel."""
         async with async_session_maker() as db:
-            winner, cycle = await rd.pick_winner(
-                db, cycle_id, winner_nomination_id=winner_nomination_id
-            )
-        if cycle is None:
-            return None
-
-        if cycle.message_id and cycle.channel_id:
-            await refresh_public_vote_message(self.bot, cycle.id)
-
-        if winner is None:
-            return None
-        channel = self.bot.get_channel(cycle.channel_id) if cycle.channel_id else None
+            cycle = await rd.get_active_cycle(db)
+        channel_id = self._channel_id or (cycle.channel_id if cycle else 0)
+        channel = self.bot.get_channel(channel_id) if channel_id else None
         if channel is None:
-            return winner
-
-        # Pick announcement: rendered banner + rich embed + VN link.
+            return
         try:
             plural = "s" if winner.votes != 1 else ""
             length = length_utils.format_length(winner.length_minutes)
-            # Japanese leads; the romanization rides underneath so a member who
-            # can't read the title yet can still tell which VN it is.
             desc = (
                 f"**{inert_text(winner.title, 80)}** is what we're reading aloud this week "
                 f"({winner.votes} vote{plural})."
@@ -712,14 +696,32 @@ class RoudokuCog(commands.Cog):
                     file=discord.File(io.BytesIO(banner), filename="roudoku.png"),
                 )
             else:
-                # Fall back to a bare embed rather than Movie Night's raw-poster
-                # fallback: a cover that needed blurring must not reach the channel
-                # unblurred just because PIL failed.
                 if winner.cover_show and not winner.cover_blur and winner.cover_url:
                     embed.set_image(url=winner.cover_url)
                 await channel.send(embed=embed, view=view)
         except discord.HTTPException:
             pass
+
+    async def _do_pick(
+        self, cycle_id: int, *, winner_nomination_id: int | None = None
+    ) -> "rd.RoudokuPick | None":
+        """Flag the pick (vote leader, or a hand-picked VN), refresh the board so the
+        pick shows, and announce it. The pool + votes are untouched."""
+        async with async_session_maker() as db:
+            winner, cycle = await rd.pick_winner(
+                db, cycle_id, winner_nomination_id=winner_nomination_id
+            )
+        if cycle is None:
+            return None
+
+        await refresh_public_vote_message(self.bot, cycle.id)
+
+        if winner is None:
+            return None
+        await self.announce_winner(winner)
+        bridge = getattr(self.bot, "bridge", None)
+        if bridge is not None:
+            await bridge.broadcast_roudoku_winner(cycle.id, winner, exclude="discord")
         return winner
 
     # ── Scheduler: keep the weekly session set + auto-pick at the deadline ───
@@ -853,6 +855,12 @@ class RoudokuCog(commands.Cog):
     async def _mark_notified(self, stamp: str) -> None:
         await self._save_config(CONFIG_ROUDOKU_NOTIFIED_FOR, stamp)
         self._notified_session = stamp
+
+    async def _send_session_ping(self, cycle_id: int | None = None) -> None:
+        await self._notify_tick()
+
+    async def post_vote_board(self, channel_id: int | None = None, *, ping: bool = False) -> tuple[bool, str]:
+        return await self.post_board(channel_id)
 
     async def _notify_tick(self) -> None:
         """Ping the configured role in the Roudoku channel when the session arrives. Own

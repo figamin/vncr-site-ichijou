@@ -39,11 +39,12 @@ COG_EXTENSIONS = [
 class VNClubBot(commands.Bot):
     """Discord bot for VN Club admin operations."""
 
-    def __init__(self):
+    def __init__(self, bridge=None):
         intents = discord.Intents.default()
         # Slash-command-only bot. when_mentioned (vs a string prefix) silences discord.py's
         # "message content intent missing" warning without enabling that privileged intent.
         super().__init__(command_prefix=commands.when_mentioned, intents=intents)
+        self.bridge = bridge
 
     async def setup_hook(self):
         """Load cogs and sync commands on startup."""

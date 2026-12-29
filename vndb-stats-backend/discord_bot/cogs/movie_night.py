@@ -638,25 +638,13 @@ class MovieNightCog(commands.Cog):
             await refresh_public_vote_message(self.bot, cycle.id)
         return ok
 
-    async def _do_pick(
-        self, cycle_id: int, *, winner_nomination_id: int | None = None
-    ) -> "mn.WinnerInfo | None":
-        """Flag the pick (vote leader, or a hand-picked film), refresh the board so the
-        pick shows, and announce it. The pool + votes are untouched. Returns the picked
-        film, or None if there was nothing to pick."""
+    async def announce_winner(self, winner: "mn.WinnerInfo") -> None:
+        """Send the winner announcement embed/banner to Discord's Movie Night channel."""
         async with async_session_maker() as db:
-            winner, cycle = await mn.pick_winner(db, cycle_id, winner_nomination_id=winner_nomination_id)
-
-        if cycle.message_id and cycle.channel_id:
-            await refresh_public_vote_message(self.bot, cycle.id)
-
-        if winner is None:
-            return None
-        channel = await self._resolve_channel(self._channel_id or cycle.channel_id)
+            cycle = await mn.get_active_cycle(db)
+        channel = await self._resolve_channel(self._channel_id or (cycle.channel_id if cycle else 0))
         if channel is None:
-            return winner
-
-        # Pick announcement: rendered banner + rich embed + TMDB link.
+            return
         try:
             year = f" ({winner.release_year})" if winner.release_year else ""
             plural = "s" if winner.votes != 1 else ""
@@ -694,6 +682,24 @@ class MovieNightCog(commands.Cog):
                 await channel.send(embed=embed, view=view)
         except discord.HTTPException as e:
             logger.warning("Movie Night: pick announcement failed: %s", e)
+
+    async def _do_pick(
+        self, cycle_id: int, *, winner_nomination_id: int | None = None
+    ) -> "mn.WinnerInfo | None":
+        """Flag the pick (vote leader, or a hand-picked film), refresh the board so the
+        pick shows, and announce it. The pool + votes are untouched. Returns the picked
+        film, or None if there was nothing to pick."""
+        async with async_session_maker() as db:
+            winner, cycle = await mn.pick_winner(db, cycle_id, winner_nomination_id=winner_nomination_id)
+
+        await refresh_public_vote_message(self.bot, cycle.id)
+
+        if winner is None:
+            return None
+        await self.announce_winner(winner)
+        bridge = getattr(self.bot, "bridge", None)
+        if bridge is not None:
+            await bridge.broadcast_movie_winner(cycle.id, winner, exclude="discord")
         return winner
 
     # ── Scheduler: keep the weekly showtime set + auto-pick at the deadline ───
@@ -824,6 +830,12 @@ class MovieNightCog(commands.Cog):
     async def _mark_notified(self, stamp: str) -> None:
         await self._save_config(CONFIG_MOVIE_NOTIFIED_FOR, stamp)
         self._notified_showtime = stamp
+
+    async def _send_showtime_ping(self, cycle_id: int | None = None) -> None:
+        await self._notify_tick()
+
+    async def post_vote_board(self, channel_id: int | None = None, *, ping: bool = False) -> tuple[bool, str]:
+        return await self.post_board(channel_id)
 
     async def _notify_tick(self) -> None:
         """Announce the winner and ping the configured role in the Movie Night channel

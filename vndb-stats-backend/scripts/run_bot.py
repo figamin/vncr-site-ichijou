@@ -1,4 +1,4 @@
-"""Entry point for the VN Club Discord admin bot."""
+"""Entry point for the VN Club bot (Discord and/or Fluxer)."""
 
 import asyncio
 import logging
@@ -37,6 +37,7 @@ logging.getLogger("sqlalchemy").setLevel(logging.WARNING)
 logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 logging.getLogger("discord").setLevel(logging.INFO)
 logging.getLogger("discord.gateway").setLevel(logging.WARNING)
+logging.getLogger("fluxer").setLevel(logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
@@ -44,38 +45,76 @@ logger = logging.getLogger(__name__)
 
 
 async def main():
-    from discord_bot.bot import VNClubBot
-    from discord_bot.config import get_bot_settings
     from app.config import get_settings
+    from app.db.database import init_db
     from app.logging import DiscordWebhookLogHandler
+    from discord_bot.config import get_bot_settings
+    from discord_bot.platform_bridge import PlatformBridge
 
     settings = get_bot_settings()
 
-    if not settings.token:
-        logger.error("DISCORD_BOT_TOKEN is not set. Cannot start bot.")
+    if not settings.token and not settings.fluxer_token:
+        logger.error("Neither DISCORD_BOT_TOKEN nor FLUXER_BOT_TOKEN is set. Cannot start bot.")
         sys.exit(1)
 
-    # Initialize Discord webhook logging (optional)
-    discord_log_handler = None
-    app_settings = get_settings()
-    if app_settings.discord_log_webhook_url:
-        discord_log_handler = DiscordWebhookLogHandler(
-            webhook_url=app_settings.discord_log_webhook_url,
-            flush_interval=5.0,
-        )
-        discord_log_handler.setFormatter(
-            logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", datefmt="%H:%M:%S")
-        )
-        discord_log_handler.start()
-        logging.getLogger().addHandler(discord_log_handler)
-        logger.info("Discord webhook logging enabled for bot")
+    await init_db()
+    logger.info("Database initialized")
 
-    bot = VNClubBot()
+    log_handlers: list[DiscordWebhookLogHandler] = []
+    app_settings = get_settings()
+    for label, url in (
+        ("Discord", app_settings.discord_log_webhook_url),
+        ("Fluxer", settings.fluxer_log_webhook_url),
+    ):
+        if url:
+            handler = DiscordWebhookLogHandler(webhook_url=url, flush_interval=5.0)
+            handler.setFormatter(
+                logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", datefmt="%H:%M:%S")
+            )
+            handler.start()
+            logging.getLogger().addHandler(handler)
+            log_handlers.append(handler)
+            logger.info("%s webhook logging enabled for bot", label)
+
+    bridge = PlatformBridge()
+    discord_bot = None
+    fluxer_bot = None
+    tasks: list[asyncio.Task] = []
+
+    if settings.token:
+        from discord_bot.bot import VNClubBot
+
+        discord_bot = VNClubBot(bridge=bridge)
+        bridge.discord_bot = discord_bot
+        tasks.append(asyncio.create_task(discord_bot.start(settings.token), name="discord-bot"))
+        logger.info("Starting Discord bot")
+
+    if settings.fluxer_token:
+        from discord_bot.fluxer_bot.bot import FluxerVNClubBot
+
+        fluxer_bot = FluxerVNClubBot(bridge=bridge)
+        bridge.fluxer_bot = fluxer_bot
+        tasks.append(asyncio.create_task(fluxer_bot.start(settings.fluxer_token), name="fluxer-bot"))
+        logger.info("Starting Fluxer bot (prefix=%r)", settings.fluxer_command_prefix)
+
     try:
-        await bot.start(settings.token)
+        await asyncio.gather(*tasks)
     finally:
-        if discord_log_handler:
-            discord_log_handler.stop()
+        for t in tasks:
+            if not t.done():
+                t.cancel()
+        if discord_bot is not None:
+            try:
+                await discord_bot.close()
+            except Exception:
+                pass
+        if fluxer_bot is not None:
+            try:
+                await fluxer_bot.close()
+            except Exception:
+                pass
+        for handler in log_handlers:
+            handler.stop()
 
 
 if __name__ == "__main__":
